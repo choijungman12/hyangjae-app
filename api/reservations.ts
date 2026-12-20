@@ -1,5 +1,5 @@
 /**
- * 마루의 첫 초대 (사전예약) API (Vercel Edge Function)
+ * 오픈기념 사전 고객 모집 (사전예약) API (Vercel Edge Function)
  *
  * 공개
  *   GET  /api/reservations?view=slots                 남은 자리·결제수단

@@ -1,5 +1,5 @@
 /**
- * 마루의 첫 초대 (사전예약) — 요금·키트·정원·채널·안내 문구의 단일 원천
+ * 오픈기념 사전 고객 모집 (사전예약) — 요금·키트·정원·채널·안내 문구의 단일 원천
  *
  * 클라이언트(/reserve, /admin/reservations)와 서버(/api/reservations,
  * /api/payments-confirm)가 같은 파일을 읽습니다. 금액은 서버가 이 파일로
@@ -11,7 +11,7 @@
 /* 🟢 EDIT:OFFER ─ 모집 회차 */
 export const OFFER = {
   id: 'open-member-1',
-  title: '마루의 첫 초대',
+  title: '오픈기념 사전 고객 모집',
   subtitle: '재배동 1동 단위 · 선착순 10팀',
   /** 모집 정원 (팀). 취소 건은 정원에서 빠집니다. */
   capacityTeams: 10,
@@ -178,7 +178,7 @@ export type MessageKind = 'received' | 'paid' | 'confirmed' | 'cancelled' | 'rem
 /* 🟢 EDIT:MESSAGES */
 export const MESSAGE_TEMPLATES: Record<MessageKind, string> = {
   received:
-    '[향재원] {name}님, 마루의 첫 초대 예약이 접수됐어요.\n' +
+    '[향재원] {name}님, 오픈기념 사전 예약이 접수됐어요.\n' +
     '{product} · {date} {time}\n' +
     '금액 {amount}원\n' +
     '{account}\n' +

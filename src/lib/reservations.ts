@@ -60,7 +60,6 @@ export interface CreateInput {
   name: string;
   phone: string;
   kits: KitId[];
-  tshirtUpgrades: number;
   adults: number;
   kids: number;
   visitDate: string;
@@ -168,12 +167,12 @@ export async function createReservation(input: CreateInput): Promise<{ reservati
     channel: normalizeChannel(input.channel),
     product_id: 'unit',
     kits: input.kits,
-    tshirt_upgrades: input.tshirtUpgrades,
+    tshirt_upgrades: 0,
     adults: input.adults,
     kids: input.kids,
     visit_date: input.visitDate,
     visit_time: input.visitTime,
-    amount: calcAmount(input.adults, input.kids, input.tshirtUpgrades),
+    amount: calcAmount(input.adults, input.kids, input.kits),
     pay_method: 'transfer',
     status: 'pending',
     consent_marketing: input.consentMarketing,

@@ -6,7 +6,7 @@ import {
   OFFER,
   unitSummary,
   RESERVATION_CHANNELS,
-  KIT_OPTIONS,
+  kitSummary,
   STATUS_LABEL,
   MESSAGE_TEMPLATES,
   UNKNOWN_CHANNEL,
@@ -245,7 +245,7 @@ function ReservationItem({ r, open, onToggle, onChange }: {
   const [kind, setKind] = useState<MessageKind>('reminder');
   const [reason, setReason] = useState('');
   const [refund, setRefund] = useState<'policy' | 'full' | 'none'>('policy');
-  const kits = (r.kits ?? []).map(k => KIT_OPTIONS.find(o => o.id === k)?.name ?? k).join(', ');
+  const kits = kitSummary(r.kits);
 
   const run = async (fn: () => Promise<Reservation>, ok: string) => {
     setBusy(true); setNote('');
@@ -284,7 +284,7 @@ function ReservationItem({ r, open, onToggle, onChange }: {
             <dt className="text-gray-500">연락처</dt>
             <dd><a href={`tel:${r.phone}`} className="font-bold text-blue-700">{r.phone}</a></dd>
             <dt className="text-gray-500">인원</dt><dd>보호자 {r.adults} · 아이 {r.kids}</dd>
-            <dt className="text-gray-500">키트</dt><dd>{kits}{r.tshirt_upgrades ? ` (티셔츠 ${r.tshirt_upgrades})` : ''}</dd>
+            <dt className="text-gray-500">키트</dt><dd>{kits}</dd>
             <dt className="text-gray-500">결제</dt><dd>{r.pay_method === 'card' ? '카드' : '계좌이체'}{r.paid_at ? ` · ${new Date(r.paid_at).toLocaleString('ko-KR')}` : ''}</dd>
             {r.status === 'cancelled' && (<><dt className="text-gray-500">환불</dt><dd>{won(r.refund_amount ?? 0)} · {r.cancel_reason}</dd></>)}
             <dt className="text-gray-500">소식 수신</dt><dd>{r.consent_marketing ? '동의' : '안 함'}</dd>

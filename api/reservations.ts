@@ -1,5 +1,5 @@
 /**
- * 오픈 멤버 사전예약 API (Vercel Edge Function)
+ * 마루의 첫 초대 (사전예약) API (Vercel Edge Function)
  *
  * 공개
  *   GET  /api/reservations?view=slots                 남은 자리·결제수단
@@ -74,7 +74,6 @@ async function handleCreate(body: Record<string, unknown>): Promise<Response> {
   const name = str(body.name, 20);
   const phone = str(body.phone, 20).replace(/\D/g, '');
   const kits = Array.isArray(body.kits) ? body.kits.map(k => str(k, 20)) : [];
-  const tshirt = int(body.tshirtUpgrades);
   const adults = int(body.adults);
   const kids = int(body.kids);
   const visitDate = str(body.visitDate, 10);
@@ -87,8 +86,11 @@ async function handleCreate(body: Record<string, unknown>): Promise<Response> {
   if (!(adults >= 1 && adults <= PRICING.maxPeoplePerUnit)) errors.push('adults');
   if (!(kids >= 0 && kids <= PRICING.maxPeoplePerUnit)) errors.push('kids');
   if (adults + kids > PRICING.maxPeoplePerUnit) errors.push('people');
-  if (kits.length !== Math.max(0, kids) || kits.some(k => !KIT_OPTIONS.some(o => o.id === k))) errors.push('kits');
-  if (!(tshirt >= 0 && tshirt <= Math.max(0, kids))) errors.push('tshirt');
+  const kitCount: Record<string, number> = {};
+  for (const k of kits) kitCount[k] = (kitCount[k] ?? 0) + 1;
+  if (kits.some(k => !KIT_OPTIONS.some(o => o.id === k)) || Object.values(kitCount).some(n => n > PRICING.maxKitQty)) {
+    errors.push('kits');
+  }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(visitDate)) errors.push('visitDate');
   else {
     const d = daysUntil(visitDate);
@@ -114,12 +116,12 @@ async function handleCreate(body: Record<string, unknown>): Promise<Response> {
         channel: normalizeChannel(str(body.channel, 40)),
         product_id: 'unit',
         kits,
-        tshirt_upgrades: tshirt,
+        tshirt_upgrades: 0,
         adults,
         kids,
         visit_date: visitDate,
         visit_time: visitTime,
-        amount: calcAmount(adults, kids, tshirt),
+        amount: calcAmount(adults, kids, kits),
         pay_method: payMethod,
         status: 'pending',
         payment_key: null,

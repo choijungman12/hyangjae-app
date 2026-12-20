@@ -238,7 +238,7 @@ npm run build
 
 ---
 
-## 🧾 오픈 멤버 사전예약 (2026-12-20 추가)
+## 🧾 마루의 첫 초대 · 사전예약 (2026-12-20 추가)
 
 | 경로 | 용도 |
 |---|---|
@@ -248,7 +248,8 @@ npm run build
 | `api/reservations.ts` · `api/payments-confirm.ts` | Vercel Edge 함수 (Supabase · 토스 · 솔라피) |
 
 - 상품·가격·정원·채널·문자 문구: **`src/data/reservationOffer.ts`** 한 곳에서 고칩니다. 서버도 이 파일로 금액을 다시 계산합니다.
-- 요금은 인원 기준(`PRICING`): 어른·아이 1인 금액을 더하고, 1팀 = 재배동 1동의 최소 금액에 못 미치면 최소 금액을 받습니다. 같은 날·시간에는 `unitsPerSlot` 동까지만 받습니다.
+- 요금(`PRICING`·`KIT_OPTIONS`): 어른·아이 1인 금액 + 고른 마루 키트(5종, 수량 선택) 금액을 더하고, 1팀 = 재배동 1동의 최소 금액에 못 미치면 최소 금액을 받습니다. 같은 날·시간에는 `unitsPerSlot` 동까지만 받습니다.
+- 행사명은 「마루의 첫 초대」(`OFFER.title`). 예전 표기 「오픈 멤버」는 쓰지 않습니다.
 - DB: `supabase/migrations/20261220_reservations.sql` (RLS on, 정책 없음 → 서버 service role 만 접근)
 - 환경변수: `.env.example` 하단 「오픈 멤버 사전예약」 — 비어 있으면 테스트 모드(브라우저 저장, 문자·결제 미발송)
 - 관리자 데이터 접근은 `ADMIN_API_TOKEN` 헤더로 서버가 검사합니다 (화면 비밀번호와 별개).

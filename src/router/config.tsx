@@ -61,7 +61,7 @@ const routes: RouteObject[] = [
   { path: '/care-farming/:programId', element: <CareProgramDetail /> },
   { path: '/visit',        element: <Visit /> },
 
-  /* 오픈 멤버 사전예약 — 채널 링크: /reserve?ch=<채널 id> */
+  /* 마루의 첫 초대 (사전예약) — 채널 링크: /reserve?ch=<채널 id> */
   { path: '/reserve',         element: <Reserve /> },
   { path: '/reserve/success', element: <ReserveSuccess /> },
   { path: '/reserve/fail',    element: <ReserveFail /> },

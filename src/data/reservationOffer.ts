@@ -1,5 +1,5 @@
 /**
- * 오픈 멤버 사전예약 — 상품·정원·채널·안내 문구의 단일 원천
+ * 마루의 첫 초대 (사전예약) — 요금·키트·정원·채널·안내 문구의 단일 원천
  *
  * 클라이언트(/reserve, /admin/reservations)와 서버(/api/reservations,
  * /api/payments-confirm)가 같은 파일을 읽습니다. 금액은 서버가 이 파일로
@@ -11,7 +11,7 @@
 /* 🟢 EDIT:OFFER ─ 모집 회차 */
 export const OFFER = {
   id: 'open-member-1',
-  title: '오픈 멤버 사전예약',
+  title: '마루의 첫 초대',
   subtitle: '재배동 1동 단위 · 선착순 10팀',
   /** 모집 정원 (팀). 취소 건은 정원에서 빠집니다. */
   capacityTeams: 10,
@@ -25,22 +25,24 @@ export const OFFER = {
 } as const;
 
 /* ──────────────────────────────────────────────
- * 요금 — 인원 기준 + 재배동 1동 최소 금액
- *  1팀 = 재배동 1동. 인원별 금액을 더하고, 합계가 최소 금액보다 적으면
+ * 요금 — 인원 + 고르는 키트 + 재배동 1동 최소 금액
+ *  1팀 = 재배동 1동. (인원 금액 + 키트 금액) 합계가 최소 금액보다 적으면
  *  최소 금액을 받습니다. 같은 날 같은 시간에는 동 수만큼만 받습니다.
  * ────────────────────────────────────────────── */
 /* 🟢 EDIT:PRICING */
 export const PRICING = {
   /** 어른 1인 — 로메인 200g */
   adult: 20000,
-  /** 아이 1인 — 마루 키트 1종 + 로메인 200g */
-  kid: 25000,
+  /** 아이 1인 — 로메인 200g (키트는 따로 고름) */
+  kid: 15000,
   /** 재배동 1동 최소 금액 */
-  minPerUnit: 80000,
+  minPerUnit: 40000,
   /** 1동 최대 인원 (어른 + 아이) */
   maxPeoplePerUnit: 6,
   /** 시간대마다 받을 수 있는 동 수 */
   unitsPerSlot: 8,
+  /** 키트 종류당 최대 수량 */
+  maxKitQty: 6,
   unitName: '재배동 1동',
   romaineGPerPerson: 200,
 } as const;
@@ -48,39 +50,61 @@ export const PRICING = {
 /** 예전 꾸러미 상품 id — 저장 형식 호환용. 새 예약은 모두 'unit' */
 export type ProductId = 'unit';
 
-export type KitId = 'ecobag' | 'plaster' | 'plant';
+export type KitId = 'coloring' | 'plant' | 'ecobag' | 'plaster' | 'tshirt';
 
-export const KIT_OPTIONS: { id: KitId; name: string }[] = [
-  { id: 'ecobag', name: '에코백 색칠 키트' },
-  { id: 'plaster', name: '석고 페인팅 키트' },
-  { id: 'plant', name: '미니 식물 키트' },
+export interface KitOption {
+  id: KitId;
+  name: string;
+  desc: string;
+  price: number;
+}
+
+/* 🟢 EDIT:KITS ─ 마루 키트 5종 (고른 만큼 더해집니다) */
+export const KIT_OPTIONS: KitOption[] = [
+  { id: 'coloring', name: '마루 색칠 도안 세트', desc: '도안 8장 + 색연필',            price: 8000 },
+  { id: 'plant',    name: '마루 미니 식물 키트', desc: '토분 + 흙 + 씨앗 + 물뿌리개',  price: 12000 },
+  { id: 'ecobag',   name: '마루 에코백 색칠 키트', desc: '에코백 + 패브릭 마카',      price: 12000 },
+  { id: 'plaster',  name: '마루 석고 페인팅 키트', desc: '석고 마루 + 물감 + 붓',     price: 13000 },
+  { id: 'tshirt',   name: '마루 티셔츠 열전사 키트', desc: '티셔츠 + 마루 전사 시트', price: 18000 },
 ];
 
-/** 아이 키트 1개를 티셔츠 열전사 키트로 바꿀 때 추가 금액 */
-export const TSHIRT_UPGRADE_PRICE = 10000;
+export const kitName = (id: string) => KIT_OPTIONS.find(k => k.id === id)?.name ?? id;
+
+/** 키트 목록(같은 id 반복 = 수량)을 { id: 수량 } 으로 */
+export function kitCounts(kits: readonly string[] | undefined): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const k of kits ?? []) out[k] = (out[k] ?? 0) + 1;
+  return out;
+}
+
+export function kitSummary(kits: readonly string[] | undefined): string {
+  const c = kitCounts(kits);
+  const parts = Object.keys(c).map(id => `${kitName(id)} ${c[id]}`);
+  return parts.length ? parts.join(', ') : '키트 없음';
+}
 
 export interface PriceBreakdown {
   adults: number;
   kids: number;
   peopleSum: number;
+  kitSum: number;
   /** 최소 금액을 채우려고 더한 금액 (0 이면 없음) */
   minTopUp: number;
-  tshirt: number;
   total: number;
 }
 
 /** 서버·클라이언트 공통 금액 계산 */
-export function priceBreakdown(adults: number, kids: number, tshirtUpgrades: number): PriceBreakdown {
+export function priceBreakdown(adults: number, kids: number, kits: readonly string[]): PriceBreakdown {
   const a = Math.max(0, Math.floor(adults || 0));
   const k = Math.max(0, Math.floor(kids || 0));
   const peopleSum = a * PRICING.adult + k * PRICING.kid;
-  const minTopUp = Math.max(0, PRICING.minPerUnit - peopleSum);
-  const tshirt = Math.max(0, Math.min(k, Math.floor(tshirtUpgrades || 0))) * TSHIRT_UPGRADE_PRICE;
-  return { adults: a, kids: k, peopleSum, minTopUp, tshirt, total: peopleSum + minTopUp + tshirt };
+  const kitSum = (kits ?? []).reduce((s, id) => s + (KIT_OPTIONS.find(o => o.id === id)?.price ?? 0), 0);
+  const minTopUp = Math.max(0, PRICING.minPerUnit - peopleSum - kitSum);
+  return { adults: a, kids: k, peopleSum, kitSum, minTopUp, total: peopleSum + kitSum + minTopUp };
 }
 
-export function calcAmount(adults: number, kids: number, tshirtUpgrades: number): number {
-  return priceBreakdown(adults, kids, tshirtUpgrades).total;
+export function calcAmount(adults: number, kids: number, kits: readonly string[]): number {
+  return priceBreakdown(adults, kids, kits).total;
 }
 
 /** 화면·문자에 쓰는 예약 요약: "재배동 1동 · 어른 2 · 아이 2" */
@@ -154,7 +178,7 @@ export type MessageKind = 'received' | 'paid' | 'confirmed' | 'cancelled' | 'rem
 /* 🟢 EDIT:MESSAGES */
 export const MESSAGE_TEMPLATES: Record<MessageKind, string> = {
   received:
-    '[향재원] {name}님, 오픈 멤버 사전예약이 접수됐어요.\n' +
+    '[향재원] {name}님, 마루의 첫 초대 예약이 접수됐어요.\n' +
     '{product} · {date} {time}\n' +
     '금액 {amount}원\n' +
     '{account}\n' +
@@ -173,7 +197,7 @@ export const MESSAGE_TEMPLATES: Record<MessageKind, string> = {
     '예약번호 {code} · 문의 {phone}',
   reminder:
     '[향재원] {name}님, 방문일이 다가왔어요.\n' +
-    '{date} {time} · 마루 키트와 로메인을 준비해 둘게요.\n' +
+    '{date} {time} · 고르신 마루 키트와 로메인을 준비해 둘게요.\n' +
     '문의 {phone}',
 };
 

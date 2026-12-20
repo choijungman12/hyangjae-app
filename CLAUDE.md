@@ -248,7 +248,10 @@ npm run build
 | `api/reservations.ts` · `api/payments-confirm.ts` | Vercel Edge 함수 (Supabase · 토스 · 솔라피) |
 
 - 상품·가격·정원·채널·문자 문구: **`src/data/reservationOffer.ts`** 한 곳에서 고칩니다. 서버도 이 파일로 금액을 다시 계산합니다.
-- 요금(`PRICING`·`KIT_OPTIONS`): 어른·아이 1인 금액 + 고른 마루 키트(5종, 수량 선택) 금액을 더하고, 1팀 = 재배동 1동의 최소 금액에 못 미치면 최소 금액을 받습니다. 같은 날·시간에는 `unitsPerSlot` 동까지만 받습니다.
+- 요금(`PRICING`·`KIT_OPTIONS`): 어른·아이 1인 금액(아이는 기본 키트 `BASE_KIT_ID` 포함) + 추가로 고른 마루 키트(4종, 수량 선택) 금액을 더하고, 1팀 = 재배동 1동의 최소 금액에 못 미치면 최소 금액을 받습니다. 같은 날·시간에는 `unitsPerSlot` 동까지만 받습니다.
+- 1인 농산물(`PRODUCE`): 로메인 100g, 방문일이 `PRODUCE.leafStart`(3월) 이후면 고추냉이 잎 20g 추가.
+- 3월 고추냉이 첫 잎 예약(`LEAF_PREORDER`): 같은 테이블에 `order_type='leaf'` 로 저장. `/reserve?type=leaf`. 수량 상한·택배비는 확인 필요 값.
+- DB 추가 컬럼: `supabase/migrations/20261220b_leaf_preorder.sql` 도 실행해야 합니다.
 - 행사명은 「오픈기념 사전 고객 모집」(`OFFER.title`). 예전 표기 「오픈 멤버」는 쓰지 않습니다.
 - DB: `supabase/migrations/20261220_reservations.sql` (RLS on, 정책 없음 → 서버 service role 만 접근)
 - 환경변수: `.env.example` 하단 「오픈기념 사전 고객 모집 · 사전예약」 — 비어 있으면 테스트 모드(브라우저 저장, 문자·결제 미발송)

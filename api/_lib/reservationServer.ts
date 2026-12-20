@@ -19,7 +19,8 @@ import {
   OFFER,
   MESSAGE_TEMPLATES,
   fillTemplate,
-  unitSummary,
+  orderSummary,
+  LEAF_PREORDER,
   type MessageKind,
 } from '../../src/data/reservationOffer';
 
@@ -84,6 +85,10 @@ export interface ReservationRow {
   memo: string | null;
   consent_marketing: boolean;
   message_log: { at: string; kind: string; ok: boolean; channel: string; detail?: string }[];
+  order_type: 'visit' | 'leaf';
+  leaf_packs: number;
+  delivery: 'pickup' | 'courier' | null;
+  address: string | null;
 }
 
 export const dbReady = (): boolean => !!(env('SUPABASE_URL') && env('SUPABASE_SERVICE_ROLE_KEY'));
@@ -131,7 +136,7 @@ export async function countActiveTeams(): Promise<number> {
   const cutoff = new Date(Date.now() - 30 * 60 * 1000).toISOString();
   const abandoned = `or=(pay_method.eq.transfer,status.neq.pending,created_at.gt.${encodeURIComponent(cutoff)})`;
   const r = await rest(
-    `reservations?offer_id=eq.${encodeURIComponent(OFFER.id)}&status=neq.cancelled&${abandoned}&select=id`,
+    `reservations?offer_id=eq.${encodeURIComponent(OFFER.id)}&order_type=eq.visit&status=neq.cancelled&${abandoned}&select=id`,
     { headers: { Prefer: 'count=exact' } },
   );
   if (!r.ok) throw new Error(`db_count_${r.status}`);
@@ -147,13 +152,24 @@ export async function countSlotUnits(visitDate: string, visitTime: string): Prom
   const abandoned = `or=(pay_method.eq.transfer,status.neq.pending,created_at.gt.${encodeURIComponent(cutoff)})`;
   const r = await rest(
     `reservations?visit_date=eq.${encodeURIComponent(visitDate)}&visit_time=eq.${encodeURIComponent(visitTime)}` +
-      `&status=neq.cancelled&${abandoned}&select=id`,
+      `&order_type=eq.visit&status=neq.cancelled&${abandoned}&select=id`,
     { headers: { Prefer: 'count=exact' } },
   );
   if (!r.ok) throw new Error(`db_count_${r.status}`);
   const total = Number((r.headers.get('content-range') ?? '').split('/')[1]);
   if (Number.isFinite(total)) return total;
   return ((await r.json()) as unknown[]).length;
+}
+
+/** 첫 잎 예약으로 잡힌 팩 수 합계 (취소·결제 포기 제외) */
+export async function countLeafPacks(): Promise<number> {
+  const cutoff = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+  const abandoned = `or=(pay_method.eq.transfer,status.neq.pending,created_at.gt.${encodeURIComponent(cutoff)})`;
+  const r = await rest(
+    `reservations?offer_id=eq.${encodeURIComponent(OFFER.id)}&order_type=eq.leaf&status=neq.cancelled&${abandoned}&select=leaf_packs`,
+  );
+  if (!r.ok) throw new Error(`db_leaf_${r.status}`);
+  return ((await r.json()) as { leaf_packs: number }[]).reduce((s, x) => s + (x.leaf_packs || 0), 0);
 }
 
 export async function insertReservation(row: Omit<ReservationRow, 'id' | 'created_at'>): Promise<ReservationRow> {
@@ -191,15 +207,16 @@ async function solapiAuthHeader(): Promise<string> {
 }
 
 export function messageVars(row: ReservationRow): Record<string, string> {
-  const product = unitSummary(row.adults, row.kids);
+  const product = orderSummary(row);
+  const isLeaf = row.order_type === 'leaf';
   const account = row.pay_method === 'transfer' && env('RESERVATION_BANK_ACCOUNT')
     ? `입금 계좌: ${env('RESERVATION_BANK_ACCOUNT')}`
     : '';
   return {
     name: row.name,
     product,
-    date: row.visit_date,
-    time: row.visit_time,
+    date: isLeaf ? LEAF_PREORDER.harvestLabel : row.visit_date,
+    time: isLeaf ? (row.delivery === 'courier' ? '택배' : '농장 수령') : row.visit_time,
     amount: row.amount.toLocaleString('ko-KR'),
     code: row.code,
     account,
@@ -303,6 +320,9 @@ export function publicView(row: ReservationRow) {
     code: row.code,
     name: row.name.slice(0, 1) + '*'.repeat(Math.max(1, row.name.length - 1)),
     product_id: row.product_id,
+    order_type: row.order_type,
+    leaf_packs: row.leaf_packs,
+    delivery: row.delivery,
     adults: row.adults,
     kids: row.kids,
     kits: row.kits,

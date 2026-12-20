@@ -10,11 +10,14 @@
 import {
   OFFER,
   calcAmount,
-  unitSummary,
+  orderSummary,
   PRICING,
+  LEAF_PREORDER,
+  leafAmount,
+  type LeafDelivery,
+  type OrderType,
   normalizeChannel,
   refundRateFor,
-  type ProductId,
   type ReservationStatus,
   type MessageKind,
   type KitId,
@@ -23,11 +26,15 @@ import {
 export interface Reservation {
   id: string;
   code: string;
+  order_type?: OrderType;
+  leaf_packs?: number;
+  delivery?: LeafDelivery | null;
+  address?: string | null;
   created_at?: string;
   name: string;
   phone?: string;
   channel?: string;
-  product_id: ProductId;
+  product_id: string;
   kits: KitId[];
   tshirt_upgrades: number;
   adults?: number;
@@ -53,6 +60,8 @@ export interface SlotsInfo {
   card: boolean;
   transfer: boolean;
   bankAccount: string | null;
+  leafCapacity: number;
+  leafRemaining: number;
   mock?: boolean;
 }
 
@@ -116,8 +125,14 @@ function mockLog(r: Reservation, kind: MessageKind): Reservation {
   return { ...r, message_log: [...(r.message_log ?? []), entry] };
 }
 function mockSlots(): SlotsInfo {
-  const taken = mockLoad().filter(r => r.status !== 'cancelled').length;
-  return { capacity: OFFER.capacityTeams, taken, remaining: Math.max(0, OFFER.capacityTeams - taken), card: false, transfer: true, bankAccount: null, mock: true };
+  const active = mockLoad().filter(r => r.status !== 'cancelled');
+  const taken = active.filter(r => r.order_type !== 'leaf').length;
+  const leafTaken = active.filter(r => r.order_type === 'leaf').reduce((s, r) => s + (r.leaf_packs ?? 0), 0);
+  return {
+    capacity: OFFER.capacityTeams, taken, remaining: Math.max(0, OFFER.capacityTeams - taken),
+    leafCapacity: LEAF_PREORDER.capPacks, leafRemaining: Math.max(0, LEAF_PREORDER.capPacks - leafTaken),
+    card: false, transfer: true, bankAccount: null, mock: true,
+  };
 }
 
 /* ── 서버 호출 ── */
@@ -150,13 +165,62 @@ export async function fetchSlots(): Promise<SlotsInfo> {
   return r === 'mock' ? mockSlots() : r;
 }
 
+export interface LeafInput {
+  name: string;
+  phone: string;
+  leafPacks: number;
+  delivery: LeafDelivery;
+  address: string;
+  payMethod: 'card' | 'transfer';
+  channel: string;
+  consentPrivacy: boolean;
+  consentMarketing: boolean;
+  website?: string;
+}
+
+/** 3월 고추냉이 첫 잎 예약 */
+export async function createLeafReservation(input: LeafInput): Promise<{ reservation: Reservation; orderId: string; mock?: boolean }> {
+  const r = await call<{ reservation: Reservation; orderId: string }>('POST', '', { action: 'create', orderType: 'leaf', ...input });
+  if (r !== 'mock') return r;
+
+  const slots = mockSlots();
+  if (input.leafPacks > slots.leafRemaining) throw new ApiError('leaf_sold_out');
+  let row: Reservation = {
+    id: crypto.randomUUID(),
+    code: mockCode(),
+    created_at: new Date().toISOString(),
+    order_type: 'leaf',
+    leaf_packs: input.leafPacks,
+    delivery: input.delivery,
+    address: input.delivery === 'courier' ? input.address : null,
+    name: input.name,
+    phone: input.phone.replace(/\D/g, ''),
+    channel: normalizeChannel(input.channel),
+    product_id: 'leaf',
+    kits: [],
+    tshirt_upgrades: 0,
+    adults: 0,
+    kids: 0,
+    visit_date: LEAF_PREORDER.harvestStart,
+    visit_time: '-',
+    amount: leafAmount(input.leafPacks, input.delivery),
+    pay_method: 'transfer',
+    status: 'pending',
+    consent_marketing: input.consentMarketing,
+    message_log: [],
+  };
+  row = mockLog(row, 'received');
+  mockSave([row, ...mockLoad()]);
+  return { reservation: row, orderId: `hjr-${row.id}`, mock: true };
+}
+
 export async function createReservation(input: CreateInput): Promise<{ reservation: Reservation; orderId: string; mock?: boolean }> {
   const r = await call<{ reservation: Reservation; orderId: string }>('POST', '', { action: 'create', ...input });
   if (r !== 'mock') return r;
 
   const slots = mockSlots();
   if (slots.remaining <= 0) throw new ApiError('sold_out');
-  const sameSlot = mockLoad().filter(r => r.status !== 'cancelled' && r.visit_date === input.visitDate && r.visit_time === input.visitTime).length;
+  const sameSlot = mockLoad().filter(r => r.status !== 'cancelled' && r.order_type !== 'leaf' && r.visit_date === input.visitDate && r.visit_time === input.visitTime).length;
   if (sameSlot >= PRICING.unitsPerSlot) throw new ApiError('slot_full');
   let row: Reservation = {
     id: crypto.randomUUID(),
@@ -166,6 +230,7 @@ export async function createReservation(input: CreateInput): Promise<{ reservati
     phone: input.phone.replace(/\D/g, ''),
     channel: normalizeChannel(input.channel),
     product_id: 'unit',
+    order_type: 'visit',
     kits: input.kits,
     tshirt_upgrades: 0,
     adults: input.adults,
@@ -300,7 +365,7 @@ export async function startCardPayment(row: Reservation, orderId: string, phone:
     method: 'CARD',
     amount: { currency: 'KRW', value: row.amount },
     orderId,
-    orderName: `향재원 사전예약 (${unitSummary(row.adults, row.kids)})`,
+    orderName: `향재원 ${orderSummary(row)}`.slice(0, 100),
     customerName: row.name,
     customerMobilePhone: phone.replace(/\D/g, ''),
     successUrl: `${origin}/reserve/success`,

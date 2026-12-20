@@ -19,7 +19,7 @@ export const OFFER = {
   timeSlots: ['11:00', '13:00', '14:00', '15:00'],
   /** 방문 희망일 선택 가능 범위 (예약일 기준 며칠 뒤부터 며칠까지) */
   minDaysAhead: 3,
-  maxDaysAhead: 60,
+  maxDaysAhead: 120,
   /** 로메인 안내 — 사 온 로메인이 섞이므로 표기를 숨기지 않습니다 */
   produceNote: '로메인은 향재원 로메인과 제휴 농가 로메인을 함께 담습니다.',
 } as const;
@@ -31,10 +31,10 @@ export const OFFER = {
  * ────────────────────────────────────────────── */
 /* 🟢 EDIT:PRICING */
 export const PRICING = {
-  /** 어른 1인 — 로메인 200g */
+  /** 어른 1인 — 1인 농산물(아래 PRODUCE) */
   adult: 20000,
-  /** 아이 1인 — 로메인 200g (키트는 따로 고름) */
-  kid: 15000,
+  /** 아이 1인 — 기본 키트 1개 + 1인 농산물(아래 PRODUCE). 추가 키트는 고른 만큼 더함 */
+  kid: 25000,
   /** 재배동 1동 최소 금액 */
   minPerUnit: 40000,
   /** 1동 최대 인원 (어른 + 아이) */
@@ -44,13 +44,64 @@ export const PRICING = {
   /** 키트 종류당 최대 수량 */
   maxKitQty: 6,
   unitName: '재배동 1동',
-  romaineGPerPerson: 200,
 } as const;
+
+/* ──────────────────────────────────────────────
+ * 1인 농산물 — 방문일에 따라 달라집니다
+ *  고추냉이 잎 첫 수확(3월)부터는 로메인에 고추냉이 잎이 더해집니다.
+ * ────────────────────────────────────────────── */
+/* 🟢 EDIT:PRODUCE */
+export const PRODUCE = {
+  romaineG: 100,
+  /** 고추냉이 잎 첫 수확일 — 이 날짜부터 방문하면 고추냉이 잎이 들어갑니다 */
+  leafStart: '2027-03-01',
+  wasabiLeafG: 20,
+} as const;
+
+export function producePerPerson(visitDate: string | undefined): { romaineG: number; wasabiLeafG: number } {
+  const withLeaf = !!visitDate && visitDate >= PRODUCE.leafStart;
+  return { romaineG: PRODUCE.romaineG, wasabiLeafG: withLeaf ? PRODUCE.wasabiLeafG : 0 };
+}
+
+export function produceLabel(visitDate: string | undefined): string {
+  const p = producePerPerson(visitDate);
+  return p.wasabiLeafG ? `로메인 ${p.romaineG}g + 고추냉이 잎 ${p.wasabiLeafG}g` : `로메인 ${p.romaineG}g`;
+}
+
+/* ──────────────────────────────────────────────
+ * 3월 고추냉이 첫 잎 예약 (방문과 따로 받는 주문)
+ *  가격 근거: 상품 기획서의 고추냉이 잎·줄기 200g 8,000원
+ * ────────────────────────────────────────────── */
+/* 🟢 EDIT:LEAF */
+export const LEAF_PREORDER = {
+  title: '3월 고추냉이 첫 잎 예약',
+  harvestLabel: '2027년 3월 첫 수확',
+  /** 받는 날 기준 — 취소·환불 규정 계산에도 씁니다 */
+  harvestStart: '2027-03-01',
+  packG: 200,
+  pricePerPack: 8000,
+  maxPacksPerOrder: 10,
+  /** ⚠️ 확인 필요: 첫 수확에서 예약으로 내줄 총 팩 수 */
+  capPacks: 100,
+  /** ⚠️ 확인 필요: 택배비 */
+  courierFee: 4000,
+} as const;
+
+export type LeafDelivery = 'pickup' | 'courier';
+
+export function leafAmount(packs: number, delivery: LeafDelivery): number {
+  const n = Math.max(0, Math.min(LEAF_PREORDER.maxPacksPerOrder, Math.floor(packs || 0)));
+  return n * LEAF_PREORDER.pricePerPack + (n > 0 && delivery === 'courier' ? LEAF_PREORDER.courierFee : 0);
+}
+
+export function leafSummary(packs: number | undefined, delivery?: string | null): string {
+  return `${LEAF_PREORDER.title} · ${LEAF_PREORDER.packG}g × ${packs ?? 0}${delivery === 'courier' ? ' · 택배' : ' · 농장 수령'}`;
+}
 
 /** 예전 꾸러미 상품 id — 저장 형식 호환용. 새 예약은 모두 'unit' */
 export type ProductId = 'unit';
 
-export type KitId = 'coloring' | 'plant' | 'ecobag' | 'plaster' | 'tshirt';
+export type KitId = 'coloring' | 'plant' | 'ecobag' | 'plaster';
 
 export interface KitOption {
   id: KitId;
@@ -59,13 +110,15 @@ export interface KitOption {
   price: number;
 }
 
-/* 🟢 EDIT:KITS ─ 마루 키트 5종 (고른 만큼 더해집니다) */
+/** 아이 1인 요금에 들어 있는 기본 키트 */
+export const BASE_KIT_ID: KitId = 'coloring';
+
+/* 🟢 EDIT:KITS ─ 마루 키트 4종 (기본 키트 외에 고른 만큼 더해집니다) */
 export const KIT_OPTIONS: KitOption[] = [
   { id: 'coloring', name: '마루 색칠 도안 세트', desc: '도안 8장 + 색연필',            price: 8000 },
   { id: 'plant',    name: '마루 미니 식물 키트', desc: '토분 + 흙 + 씨앗 + 물뿌리개',  price: 12000 },
   { id: 'ecobag',   name: '마루 에코백 색칠 키트', desc: '에코백 + 패브릭 마카',      price: 12000 },
   { id: 'plaster',  name: '마루 석고 페인팅 키트', desc: '석고 마루 + 물감 + 붓',     price: 13000 },
-  { id: 'tshirt',   name: '마루 티셔츠 열전사 키트', desc: '티셔츠 + 마루 전사 시트', price: 18000 },
 ];
 
 export const kitName = (id: string) => KIT_OPTIONS.find(k => k.id === id)?.name ?? id;
@@ -77,10 +130,12 @@ export function kitCounts(kits: readonly string[] | undefined): Record<string, n
   return out;
 }
 
-export function kitSummary(kits: readonly string[] | undefined): string {
+/** 관리자·문자용: "기본 키트 2 + 추가: 에코백 1" */
+export function kitSummary(kits: readonly string[] | undefined, kids = 0): string {
   const c = kitCounts(kits);
-  const parts = Object.keys(c).map(id => `${kitName(id)} ${c[id]}`);
-  return parts.length ? parts.join(', ') : '키트 없음';
+  const extra = Object.keys(c).map(id => `${kitName(id)} ${c[id]}`);
+  const base = kids > 0 ? `기본 키트(${kitName(BASE_KIT_ID)}) ${kids}` : '';
+  return [base, extra.length ? `추가: ${extra.join(', ')}` : ''].filter(Boolean).join(' + ') || '키트 없음';
 }
 
 export interface PriceBreakdown {
@@ -107,9 +162,16 @@ export function calcAmount(adults: number, kids: number, kits: readonly string[]
   return priceBreakdown(adults, kids, kits).total;
 }
 
-/** 화면·문자에 쓰는 예약 요약: "재배동 1동 · 어른 2 · 아이 2" */
+/** 화면·문자에 쓰는 방문 예약 요약: "재배동 1동 · 어른 2 · 아이 2" */
 export function unitSummary(adults: number | undefined, kids: number | undefined): string {
   return `${PRICING.unitName} · 어른 ${adults ?? 0} · 아이 ${kids ?? 0}`;
+}
+
+export type OrderType = 'visit' | 'leaf';
+
+/** 예약 한 건 요약 — 방문 / 첫 잎 예약 공통 */
+export function orderSummary(r: { order_type?: string | null; adults?: number; kids?: number; leaf_packs?: number | null; delivery?: string | null }): string {
+  return r.order_type === 'leaf' ? leafSummary(r.leaf_packs ?? 0, r.delivery) : unitSummary(r.adults, r.kids);
 }
 
 /* ──────────────────────────────────────────────

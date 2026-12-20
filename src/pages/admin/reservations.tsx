@@ -4,7 +4,8 @@ import QRCode from 'qrcode';
 import { useAdminAuth } from './page';
 import {
   OFFER,
-  unitSummary,
+  orderSummary,
+  LEAF_PREORDER,
   RESERVATION_CHANNELS,
   kitSummary,
   STATUS_LABEL,
@@ -245,7 +246,8 @@ function ReservationItem({ r, open, onToggle, onChange }: {
   const [kind, setKind] = useState<MessageKind>('reminder');
   const [reason, setReason] = useState('');
   const [refund, setRefund] = useState<'policy' | 'full' | 'none'>('policy');
-  const kits = kitSummary(r.kits);
+  const kits = kitSummary(r.kits, r.kids ?? 0);
+  const isLeaf = r.order_type === 'leaf';
 
   const run = async (fn: () => Promise<Reservation>, ok: string) => {
     setBusy(true); setNote('');
@@ -255,7 +257,9 @@ function ReservationItem({ r, open, onToggle, onChange }: {
   };
 
   const preview = fillTemplate(MESSAGE_TEMPLATES[kind], {
-    name: r.name, product: unitSummary(r.adults, r.kids), date: r.visit_date, time: r.visit_time,
+    name: r.name, product: orderSummary(r),
+    date: isLeaf ? LEAF_PREORDER.harvestLabel : r.visit_date,
+    time: isLeaf ? (r.delivery === 'courier' ? '택배' : '농장 수령') : r.visit_time,
     amount: r.amount.toLocaleString('ko-KR'), code: r.code, account: '', phone: '010-4929-0070',
   }).replace(/\n{2,}/g, '\n');
 
@@ -272,8 +276,8 @@ function ReservationItem({ r, open, onToggle, onChange }: {
         className="w-full text-left p-3 flex items-center gap-3 min-h-[44px]">
         <span className={`flex-none text-[11px] font-bold px-2 py-1 rounded-full ${STATUS_STYLE[r.status]}`}>{STATUS_LABEL[r.status]}</span>
         <span className="flex-1 min-w-0">
-          <span className="block text-sm font-bold text-gray-900 truncate">{r.name} · 어른 {r.adults ?? 0} · 아이 {r.kids ?? 0}</span>
-          <span className="block text-xs text-gray-500">{r.visit_date} {r.visit_time} · {channelLabel(r.channel)} · {r.code}</span>
+          <span className="block text-sm font-bold text-gray-900 truncate">{r.name} · {isLeaf ? `첫 잎 ${r.leaf_packs}팩` : `어른 ${r.adults ?? 0} · 아이 ${r.kids ?? 0}`}</span>
+          <span className="block text-xs text-gray-500">{isLeaf ? LEAF_PREORDER.harvestLabel : `${r.visit_date} ${r.visit_time}`} · {channelLabel(r.channel)} · {r.code}</span>
         </span>
         <span className="text-sm font-black text-gray-900">{won(r.amount)}</span>
       </button>
@@ -283,8 +287,15 @@ function ReservationItem({ r, open, onToggle, onChange }: {
           <dl className="grid grid-cols-[72px_1fr] gap-y-1 text-[13px]">
             <dt className="text-gray-500">연락처</dt>
             <dd><a href={`tel:${r.phone}`} className="font-bold text-blue-700">{r.phone}</a></dd>
-            <dt className="text-gray-500">인원</dt><dd>보호자 {r.adults} · 아이 {r.kids}</dd>
-            <dt className="text-gray-500">키트</dt><dd>{kits}</dd>
+            {isLeaf ? (
+              <>
+                <dt className="text-gray-500">첫 잎</dt><dd>{LEAF_PREORDER.packG}g × {r.leaf_packs} · {r.delivery === 'courier' ? '택배' : '농장 수령'}</dd>
+                {r.delivery === 'courier' && (<><dt className="text-gray-500">주소</dt><dd className="break-words">{r.address}</dd></>)}
+              </>
+            ) : (
+              <><dt className="text-gray-500">인원</dt><dd>어른 {r.adults} · 아이 {r.kids}</dd></>
+            )}
+            {!isLeaf && <><dt className="text-gray-500">키트</dt><dd>{kits}</dd></>}
             <dt className="text-gray-500">결제</dt><dd>{r.pay_method === 'card' ? '카드' : '계좌이체'}{r.paid_at ? ` · ${new Date(r.paid_at).toLocaleString('ko-KR')}` : ''}</dd>
             {r.status === 'cancelled' && (<><dt className="text-gray-500">환불</dt><dd>{won(r.refund_amount ?? 0)} · {r.cancel_reason}</dd></>)}
             <dt className="text-gray-500">소식 수신</dt><dd>{r.consent_marketing ? '동의' : '안 함'}</dd>
@@ -295,11 +306,13 @@ function ReservationItem({ r, open, onToggle, onChange }: {
               {r.status === 'pending' && (
                 <ActionBtn disabled={busy} onClick={() => run(() => adminSetStatus(r.id, 'paid'), '입금 확인 처리하고 문자를 보냈어요.')}>입금 확인</ActionBtn>
               )}
-              {(r.status === 'paid' || r.status === 'pending') && (
+              {!isLeaf && (r.status === 'paid' || r.status === 'pending') && (
                 <ActionBtn disabled={busy} onClick={() => run(() => adminSetStatus(r.id, 'confirmed'), '방문 확정 문자를 보냈어요.')}>방문 확정</ActionBtn>
               )}
-              {r.status === 'confirmed' && (
-                <ActionBtn disabled={busy} onClick={() => run(() => adminSetStatus(r.id, 'visited'), '방문 완료로 바꿨어요.')}>방문 완료</ActionBtn>
+              {(r.status === 'confirmed' || (isLeaf && r.status === 'paid')) && (
+                <ActionBtn disabled={busy} onClick={() => run(() => adminSetStatus(r.id, 'visited'), isLeaf ? '수령 완료로 바꿨어요.' : '방문 완료로 바꿨어요.')}>
+                  {isLeaf ? '수령·발송 완료' : '방문 완료'}
+                </ActionBtn>
               )}
             </div>
           )}

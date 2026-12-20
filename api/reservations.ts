@@ -19,6 +19,8 @@ import {
   OFFER,
   KIT_OPTIONS,
   PRICING,
+  LEAF_PREORDER,
+  leafAmount,
   calcAmount,
   normalizeChannel,
   daysUntil,
@@ -38,6 +40,7 @@ import {
   findByCode,
   countActiveTeams,
   countSlotUnits,
+  countLeafPacks,
   insertReservation,
   patchReservation,
   notifyAndLog,
@@ -57,11 +60,13 @@ function newCode(): string {
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const int = (v: unknown) => (Number.isFinite(Number(v)) ? Math.floor(Number(v)) : NaN);
 
-function slotsInfo(taken: number) {
+function slotsInfo(taken: number, leafTaken = 0) {
   return {
     capacity: OFFER.capacityTeams,
     taken,
     remaining: Math.max(0, OFFER.capacityTeams - taken),
+    leafCapacity: LEAF_PREORDER.capPacks,
+    leafRemaining: Math.max(0, LEAF_PREORDER.capPacks - leafTaken),
     card: tossReady(),
     transfer: true,
     bankAccount: env('RESERVATION_BANK_ACCOUNT') || null,
@@ -70,6 +75,7 @@ function slotsInfo(taken: number) {
 
 async function handleCreate(body: Record<string, unknown>): Promise<Response> {
   if (str(body.website, 100)) return json({ error: 'rejected' }, 400); // 스팸 방지용 숨은 칸
+  if (str(body.orderType, 10) === 'leaf') return handleLeafCreate(body);
 
   const name = str(body.name, 20);
   const phone = str(body.phone, 20).replace(/\D/g, '');
@@ -132,6 +138,10 @@ async function handleCreate(body: Record<string, unknown>): Promise<Response> {
         memo: null,
         consent_marketing: body.consentMarketing === true,
         message_log: [],
+        order_type: 'visit',
+        leaf_packs: 0,
+        delivery: null,
+        address: null,
       });
     } catch (e) {
       if (i === 2) throw e; // 예약번호 충돌이면 다시 시도
@@ -139,6 +149,69 @@ async function handleCreate(body: Record<string, unknown>): Promise<Response> {
   }
 
   // 계좌이체는 접수 즉시 입금 안내, 카드 결제는 결제가 끝난 뒤 안내
+  if (row && payMethod === 'transfer') row = await notifyAndLog(row, 'received');
+  return json({ reservation: publicView(row!), orderId: `hjr-${row!.id}` }, 201);
+}
+
+/** 3월 고추냉이 첫 잎 예약 접수 */
+async function handleLeafCreate(body: Record<string, unknown>): Promise<Response> {
+  const name = str(body.name, 20);
+  const phone = str(body.phone, 20).replace(/\D/g, '');
+  const packs = int(body.leafPacks);
+  const delivery = str(body.delivery, 10) === 'courier' ? 'courier' : 'pickup';
+  const address = delivery === 'courier' ? str(body.address, 200) : '';
+  const payMethod = str(body.payMethod, 10) === 'card' ? 'card' : 'transfer';
+
+  const errors: string[] = [];
+  if (!name) errors.push('name');
+  if (!/^01\d{8,9}$/.test(phone)) errors.push('phone');
+  if (!(packs >= 1 && packs <= LEAF_PREORDER.maxPacksPerOrder)) errors.push('leafPacks');
+  if (delivery === 'courier' && address.length < 5) errors.push('address');
+  if (body.consentPrivacy !== true) errors.push('consentPrivacy');
+  if (payMethod === 'card' && !tossReady()) errors.push('payMethod');
+  if (errors.length) return json({ error: 'invalid', fields: errors }, 400);
+
+  const leafTaken = await countLeafPacks();
+  if (leafTaken + packs > LEAF_PREORDER.capPacks) {
+    return json({ error: 'leaf_sold_out', leafRemaining: Math.max(0, LEAF_PREORDER.capPacks - leafTaken) }, 409);
+  }
+
+  let row: ReservationRow | null = null;
+  for (let i = 0; i < 3 && !row; i++) {
+    try {
+      row = await insertReservation({
+        code: newCode(),
+        offer_id: OFFER.id,
+        name,
+        phone,
+        channel: normalizeChannel(str(body.channel, 40)),
+        product_id: 'leaf',
+        kits: [],
+        tshirt_upgrades: 0,
+        adults: 0,
+        kids: 0,
+        visit_date: LEAF_PREORDER.harvestStart,
+        visit_time: '-',
+        amount: leafAmount(packs, delivery),
+        pay_method: payMethod,
+        status: 'pending',
+        payment_key: null,
+        paid_at: null,
+        cancelled_at: null,
+        cancel_reason: null,
+        refund_amount: null,
+        memo: null,
+        consent_marketing: body.consentMarketing === true,
+        message_log: [],
+        order_type: 'leaf',
+        leaf_packs: packs,
+        delivery,
+        address: address || null,
+      });
+    } catch (e) {
+      if (i === 2) throw e;
+    }
+  }
   if (row && payMethod === 'transfer') row = await notifyAndLog(row, 'received');
   return json({ reservation: publicView(row!), orderId: `hjr-${row!.id}` }, 201);
 }
@@ -171,7 +244,7 @@ export default async function handler(req: Request): Promise<Response> {
 
     if (req.method === 'GET') {
       const view = url.searchParams.get('view');
-      if (view === 'slots') return json(slotsInfo(await countActiveTeams()));
+      if (view === 'slots') return json(slotsInfo(await countActiveTeams(), await countLeafPacks()));
       if (view === 'lookup') {
         const row = await findByCode(str(url.searchParams.get('code'), 12).toUpperCase());
         const p4 = str(url.searchParams.get('phone4'), 4);
@@ -181,7 +254,14 @@ export default async function handler(req: Request): Promise<Response> {
       if (view === 'admin') {
         if (!isAdmin(req)) return json({ error: 'unauthorized' }, 401);
         const rows = await listReservations();
-        return json({ reservations: rows, ...slotsInfo(rows.filter(r => r.status !== 'cancelled').length) });
+        const active = rows.filter(r => r.status !== 'cancelled');
+        return json({
+          reservations: rows,
+          ...slotsInfo(
+            active.filter(r => r.order_type !== 'leaf').length,
+            active.filter(r => r.order_type === 'leaf').reduce((s, r) => s + (r.leaf_packs || 0), 0),
+          ),
+        });
       }
       return json({ error: 'bad_request' }, 400);
     }

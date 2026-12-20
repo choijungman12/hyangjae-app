@@ -10,7 +10,14 @@ import {
   CANCEL_POLICY,
   STATUS_LABEL,
   priceBreakdown,
-  unitSummary,
+  orderSummary,
+  produceLabel,
+  kitName,
+  BASE_KIT_ID,
+  PRODUCE,
+  LEAF_PREORDER,
+  leafAmount,
+  type LeafDelivery,
   normalizeChannel,
   todayKST,
   type KitId,
@@ -18,6 +25,7 @@ import {
 import {
   fetchSlots,
   createReservation,
+  createLeafReservation,
   startCardPayment,
   tossClientKey,
   lookupReservation,
@@ -60,6 +68,7 @@ const won = (n: number) => n.toLocaleString('ko-KR') + '원';
 
 export default function ReservePage() {
   const [params] = useSearchParams();
+  const [mode, setMode] = useState<'visit' | 'leaf'>(params.get('type') === 'leaf' ? 'leaf' : 'visit');
   const maru = useCustomImage('mascot-maru', '/brand/maru.jpg');
 
   const channel = useMemo(() => {
@@ -72,7 +81,7 @@ export default function ReservePage() {
   }, [params]);
 
   const [slots, setSlots] = useState<SlotsInfo | null>(null);
-  const [kitQty, setKitQty] = useState<Record<KitId, number>>({ coloring: 0, plant: 0, ecobag: 2, plaster: 0, tshirt: 0 });
+  const [kitQty, setKitQty] = useState<Record<KitId, number>>({ coloring: 0, plant: 0, ecobag: 0, plaster: 0 });
   const kits = useMemo(
     () => KIT_OPTIONS.flatMap(o => Array.from({ length: kitQty[o.id] ?? 0 }, () => o.id)),
     [kitQty],
@@ -166,7 +175,7 @@ export default function ReservePage() {
               고추냉이가 자라는<br />서울 도심 농장에서 쉬어 가세요
             </p>
             <p className="mt-1.5 text-[13px] text-gray-600 dark:text-gray-300">
-              한 팀이 재배동 1동을 쓰고, 마루 키트 5종 중에서 골라 담아요.
+              한 팀이 재배동 1동을 쓰고, 아이마다 기본 키트에 원하는 키트를 더해요.
             </p>
           </div>
         </div>
@@ -195,6 +204,18 @@ export default function ReservePage() {
         </div>
       </section>
 
+      <nav className="px-4 pt-4 grid grid-cols-2 gap-2" aria-label="예약 종류">
+        {([['visit', '농장 방문 예약'], ['leaf', LEAF_PREORDER.title]] as ['visit' | 'leaf', string][]).map(([k, l]) => (
+          <button key={k} type="button" aria-pressed={mode === k} onClick={() => setMode(k)}
+            className={`min-h-[48px] rounded-xl text-sm font-black ${mode === k ? 'bg-wasabi-600 text-white' : 'bg-white/80 dark:bg-gray-800 text-gray-700 dark:text-gray-200'}`}>
+            {l}
+          </button>
+        ))}
+      </nav>
+
+      {mode === 'leaf' ? (
+        <LeafForm channel={channel} slots={slots} cardAvailable={cardAvailable} onDone={setDone} />
+      ) : (
       <form onSubmit={submit} className="px-4 pt-5 pb-10 space-y-5" noValidate>
         {/* 인원 · 요금 */}
         <fieldset className="glass-card p-4">
@@ -202,13 +223,13 @@ export default function ReservePage() {
           <div className="mt-2 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm text-gray-700 dark:text-gray-200">
-                <b>어른</b> <span className="text-gray-500">1인 {won(PRICING.adult)} · 로메인 {PRICING.romaineGPerPerson}g</span>
+                <b>어른</b> <span className="text-gray-500">1인 {won(PRICING.adult)} · {produceLabel(visitDate)}</span>
               </span>
               <Stepper id="adults" value={adults} min={1} max={maxPeople - kids} onChange={setAdults} label="어른 수" />
             </div>
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm text-gray-700 dark:text-gray-200">
-                <b>아이</b> <span className="text-gray-500">1인 {won(PRICING.kid)} · 로메인 {PRICING.romaineGPerPerson}g</span>
+                <b>아이</b> <span className="text-gray-500">1인 {won(PRICING.kid)} · 기본 키트 + {produceLabel(visitDate)}</span>
               </span>
               <Stepper id="kids" value={kids} min={0} max={maxPeople - adults} onChange={setKids} label="아이 수" />
             </div>
@@ -216,9 +237,15 @@ export default function ReservePage() {
           <p className="mt-3 text-[12px] text-gray-500 dark:text-gray-400">
             한 팀이 {PRICING.unitName}을 씁니다. 최대 {maxPeople}명, 키트까지 합쳐 1동 최소 {won(PRICING.minPerUnit)}이에요.
           </p>
+          <p className="mt-1 text-[12px] text-wasabi-700 dark:text-wasabi-300">
+            {PRODUCE.leafStart.slice(5, 7).replace(/^0/, '')}월 {PRODUCE.leafStart.slice(8).replace(/^0/, '')}일부터 오시면 1인당 고추냉이 잎 {PRODUCE.wasabiLeafG}g이 더해져요.
+          </p>
 
           <div className="mt-3 rounded-xl bg-white/70 dark:bg-gray-800/70 p-3 text-[13px] space-y-1">
             <div className="flex justify-between"><span>어른 {adults}명 + 아이 {kids}명</span><span>{won(price.peopleSum)}</span></div>
+            {kids > 0 && (
+              <div className="flex justify-between text-gray-500"><span>기본 키트({kitName(BASE_KIT_ID)}) × {kids}</span><span>포함</span></div>
+            )}
             {price.minTopUp > 0 && (
               <div className="flex justify-between text-amber-700 dark:text-amber-300">
                 <span>1동 최소 금액 채움</span><span>+{won(price.minTopUp)}</span>
@@ -238,8 +265,10 @@ export default function ReservePage() {
 
         {/* 키트 */}
         <fieldset className="glass-card p-4">
-          <legend className="px-1 text-sm font-black text-gray-900 dark:text-gray-50">마루 키트 고르기</legend>
-          <p className="mt-1 text-[12px] text-gray-500 dark:text-gray-400">원하시는 키트를 원하는 만큼 고르세요. 고른 만큼 금액이 더해져요.</p>
+          <legend className="px-1 text-sm font-black text-gray-900 dark:text-gray-50">추가 키트 고르기</legend>
+          <p className="mt-1 text-[12px] text-gray-500 dark:text-gray-400">
+            아이 요금에는 기본 키트({kitName(BASE_KIT_ID)})가 들어 있어요. 더 하고 싶은 키트만 고르면 그 금액만 더해져요.
+          </p>
           <ul className="mt-3 space-y-2">
             {KIT_OPTIONS.map(o => (
               <li key={o.id}
@@ -351,6 +380,7 @@ export default function ReservePage() {
           {soldOut ? '모집 마감' : busy ? '접수 중…' : `${won(amount)} 예약하기`}
         </button>
       </form>
+      )}
 
       <LookupSection />
     </div>
@@ -390,8 +420,10 @@ export function DoneView({ reservation, bankAccount, mock, maru }: {
           <dl className="mt-5 text-left text-sm divide-y divide-gray-200 dark:divide-gray-700">
             {[
               ['예약번호', reservation.code],
-              ['예약', unitSummary(reservation.adults, reservation.kids)],
-              ['방문', `${reservation.visit_date} ${reservation.visit_time}`],
+              ['예약', orderSummary(reservation)],
+              reservation.order_type === 'leaf'
+                ? ['받는 날', LEAF_PREORDER.harvestLabel]
+                : ['방문', `${reservation.visit_date} ${reservation.visit_time}`],
               ['금액', won(reservation.amount)],
               ['상태', STATUS_LABEL[reservation.status]],
             ].map(([k, v]) => (
@@ -417,6 +449,149 @@ export function DoneView({ reservation, bankAccount, mock, maru }: {
         </div>
       </section>
     </div>
+  );
+}
+
+function LeafForm({ channel, slots, cardAvailable, onDone }: {
+  channel: string; slots: SlotsInfo | null; cardAvailable: boolean; onDone: (r: Reservation) => void;
+}) {
+  const [packs, setPacks] = useState(1);
+  const [delivery, setDelivery] = useState<LeafDelivery>('pickup');
+  const [address, setAddress] = useState('');
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [payMethod, setPayMethod] = useState<'card' | 'transfer'>(cardAvailable ? 'card' : 'transfer');
+  const [consentPrivacy, setConsentPrivacy] = useState(false);
+  const [consentMarketing, setConsentMarketing] = useState(false);
+  const [website, setWebsite] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [errors, setErrors] = useState<string[]>([]);
+  const amount = leafAmount(packs, delivery);
+  const left = slots?.leafRemaining ?? LEAF_PREORDER.capPacks;
+  const soldOut = !!slots && left <= 0;
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const local: string[] = [];
+    if (!name.trim()) local.push('name');
+    if (!/^01\d{8,9}$/.test(phone.replace(/\D/g, ''))) local.push('phone');
+    if (delivery === 'courier' && address.trim().length < 5) local.push('address');
+    if (!consentPrivacy) local.push('consentPrivacy');
+    setErrors(local);
+    if (local.length) return;
+    setBusy(true);
+    try {
+      const { reservation, orderId, mock } = await createLeafReservation({
+        name: name.trim(), phone, leafPacks: packs, delivery, address: address.trim(),
+        payMethod: cardAvailable ? payMethod : 'transfer', channel, consentPrivacy, consentMarketing, website,
+      });
+      if (!mock && payMethod === 'card' && cardAvailable) {
+        await startCardPayment(reservation, orderId, phone);
+        return;
+      }
+      onDone(reservation);
+      window.scrollTo({ top: 0 });
+    } catch (err) {
+      setErrors(err instanceof ApiError ? (err.fields?.length ? err.fields : [err.code]) : ['network']);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const msg: Record<string, string> = {
+    name: '이름을 적어 주세요.', phone: '휴대폰 번호를 확인해 주세요.', address: '택배 받을 주소를 적어 주세요.',
+    leafPacks: `한 번에 ${LEAF_PREORDER.maxPacksPerOrder}팩까지 예약할 수 있어요.`,
+    consentPrivacy: '개인정보 수집·이용에 동의해 주세요.', leaf_sold_out: '첫 잎 예약 수량이 모두 찼어요.',
+    network: '연결이 불안정해요. 잠시 뒤 다시 눌러 주세요.',
+  };
+
+  return (
+    <form onSubmit={submit} className="px-4 pt-5 pb-10 space-y-5" noValidate>
+      <fieldset className="glass-card p-4">
+        <legend className="px-1 text-sm font-black text-gray-900 dark:text-gray-50">{LEAF_PREORDER.title}</legend>
+        <p className="mt-1 text-[13px] text-gray-600 dark:text-gray-300">
+          {LEAF_PREORDER.harvestLabel} 고추냉이 잎·줄기를 먼저 예약하세요. 수확하는 대로 차례로 보내드려요.
+        </p>
+        <div className="mt-3 flex items-center justify-between gap-3">
+          <span className="text-sm text-gray-700 dark:text-gray-200">
+            <b>{LEAF_PREORDER.packG}g 1팩</b> <span className="text-gray-500">{won(LEAF_PREORDER.pricePerPack)}</span>
+          </span>
+          <Stepper id="leaf-packs" value={packs} min={1} max={Math.max(1, Math.min(LEAF_PREORDER.maxPacksPerOrder, left))} onChange={setPacks} label="팩 수" />
+        </div>
+        {slots && <p className="mt-1 text-[11.5px] text-gray-500">남은 수량 {left}팩</p>}
+
+        <p className="mt-4 text-xs font-bold text-gray-600 dark:text-gray-300">받는 방법</p>
+        <div className="mt-1 grid grid-cols-2 gap-2">
+          <button type="button" aria-pressed={delivery === 'pickup'} onClick={() => setDelivery('pickup')}
+            className={`min-h-[44px] rounded-xl text-sm font-bold ${delivery === 'pickup' ? 'bg-wasabi-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200'}`}>
+            농장에서 받기
+          </button>
+          <button type="button" aria-pressed={delivery === 'courier'} onClick={() => setDelivery('courier')}
+            className={`min-h-[44px] rounded-xl text-sm font-bold ${delivery === 'courier' ? 'bg-wasabi-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200'}`}>
+            택배 +{won(LEAF_PREORDER.courierFee)}
+          </button>
+        </div>
+        {delivery === 'courier' && (
+          <>
+            <label htmlFor="leaf-address" className="mt-3 block text-xs font-bold text-gray-600 dark:text-gray-300">받을 주소</label>
+            <input id="leaf-address" value={address} onChange={e => setAddress(e.target.value)} maxLength={200} autoComplete="street-address"
+              className="mt-1 w-full min-h-[44px] rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 text-base" />
+          </>
+        )}
+        <div className="mt-3 flex justify-between rounded-xl bg-white/70 dark:bg-gray-800/70 p-3 text-[14px] font-black text-gray-900 dark:text-gray-50">
+          <span>합계</span><span>{won(amount)}</span>
+        </div>
+      </fieldset>
+
+      <fieldset className="glass-card p-4">
+        <legend className="px-1 text-sm font-black text-gray-900 dark:text-gray-50">예약하시는 분</legend>
+        <label htmlFor="lf-name" className="mt-2 block text-xs font-bold text-gray-600 dark:text-gray-300">이름</label>
+        <input id="lf-name" value={name} onChange={e => setName(e.target.value)} maxLength={20} autoComplete="name"
+          className="mt-1 w-full min-h-[44px] rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 text-base" />
+        <label htmlFor="lf-phone" className="mt-3 block text-xs font-bold text-gray-600 dark:text-gray-300">휴대폰 번호</label>
+        <input id="lf-phone" value={phone} onChange={e => setPhone(e.target.value)} inputMode="tel" autoComplete="tel" placeholder="010-0000-0000"
+          className="mt-1 w-full min-h-[44px] rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 text-base" />
+        <input value={website} onChange={e => setWebsite(e.target.value)} tabIndex={-1} autoComplete="off" aria-hidden="true" className="hidden" name="website" />
+        <p className="mt-4 text-xs font-bold text-gray-600 dark:text-gray-300">결제 방법</p>
+        <div className="mt-1 grid grid-cols-2 gap-2">
+          <button type="button" aria-pressed={payMethod === 'card'} disabled={!cardAvailable} onClick={() => setPayMethod('card')}
+            className={`min-h-[44px] rounded-xl text-sm font-bold disabled:opacity-40 ${payMethod === 'card' ? 'bg-wasabi-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200'}`}>
+            카드 · 간편결제
+          </button>
+          <button type="button" aria-pressed={payMethod === 'transfer'} onClick={() => setPayMethod('transfer')}
+            className={`min-h-[44px] rounded-xl text-sm font-bold ${payMethod === 'transfer' ? 'bg-wasabi-600 text-white' : 'bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200'}`}>
+            계좌이체
+          </button>
+        </div>
+      </fieldset>
+
+      <section className="glass-card p-4 space-y-3">
+        <p className="text-[12.5px] text-gray-600 dark:text-gray-300">
+          수확 전까지는 언제든 전액 환불돼요. 수확이 늦어지면 문자로 먼저 알려드려요.
+        </p>
+        <label className="flex items-start gap-2.5 min-h-[44px]">
+          <input type="checkbox" checked={consentPrivacy} onChange={e => setConsentPrivacy(e.target.checked)} className="mt-1 w-5 h-5 accent-wasabi-600" />
+          <span className="text-[12.5px] text-gray-700 dark:text-gray-200">
+            <b>(필수)</b> 개인정보 수집·이용 동의 — 이름·휴대폰 번호{delivery === 'courier' ? '·주소' : ''}를 예약 확인과 발송·안내 문자에만 쓰고, 수령 후 1년 뒤 지웁니다.
+          </span>
+        </label>
+        <label className="flex items-start gap-2.5 min-h-[44px]">
+          <input type="checkbox" checked={consentMarketing} onChange={e => setConsentMarketing(e.target.checked)} className="mt-1 w-5 h-5 accent-wasabi-600" />
+          <span className="text-[12.5px] text-gray-700 dark:text-gray-200">(선택) 다음 수확 소식을 문자로 받을게요.</span>
+        </label>
+      </section>
+
+      {errors.length > 0 && (
+        <div role="alert" className="rounded-xl bg-red-50 dark:bg-red-900/30 p-3 text-sm text-red-700 dark:text-red-200">
+          {errors.map(e => <p key={e}>{msg[e] ?? '예약을 받지 못했어요. 다시 시도해 주세요.'}</p>)}
+        </div>
+      )}
+
+      <button type="submit" disabled={busy || soldOut}
+        className="w-full min-h-[52px] rounded-2xl bg-gradient-to-r from-wasabi-500 to-emeraldgreen-700 text-white text-base font-black shadow-lg disabled:opacity-50">
+        {soldOut ? '예약 마감' : busy ? '접수 중…' : `${won(amount)} 첫 잎 예약하기`}
+      </button>
+    </form>
   );
 }
 
@@ -473,7 +648,7 @@ function LookupSection() {
         {r && (
           <div className="mt-3 rounded-xl bg-white/70 dark:bg-gray-800/70 p-3 text-sm">
             <p className="font-bold text-gray-900 dark:text-gray-50">
-              {unitSummary(r.adults, r.kids)} · {r.visit_date} {r.visit_time}
+              {orderSummary(r)} · {r.order_type === 'leaf' ? LEAF_PREORDER.harvestLabel : `${r.visit_date} ${r.visit_time}`}
             </p>
             <p className="text-gray-600 dark:text-gray-300">{won(r.amount)} · {STATUS_LABEL[r.status]}</p>
             {canCancel && (

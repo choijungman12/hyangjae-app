@@ -10,6 +10,9 @@ const Field = lazy(() => import('../pages/field/page'));
 const CareFarming = lazy(() => import('../pages/care-farming/page'));
 const CareProgramDetail = lazy(() => import('../pages/care-farming/detail'));
 const Visit = lazy(() => import('../pages/visit/page'));
+const Reserve = lazy(() => import('../pages/reserve/page'));
+const ReserveSuccess = lazy(() => import('../pages/reserve/result').then(m => ({ default: m.ReserveSuccess })));
+const ReserveFail = lazy(() => import('../pages/reserve/result').then(m => ({ default: m.ReserveFail })));
 
 /* ── 스마트팜 · 작물 ── */
 const CropRecognition = lazy(() => import('../pages/crop-recognition/page'));
@@ -44,6 +47,7 @@ const AdminInquiries = lazy(() => import('../pages/admin/inquiries'));
 const AdminProducts = lazy(() => import('../pages/admin/products'));
 const AdminContent = lazy(() => import('../pages/admin/content'));
 const AdminBusiness = lazy(() => import('../pages/admin/business'));
+const AdminReservations = lazy(() => import('../pages/admin/reservations'));
 
 const NotFound = lazy(() => import('../pages/NotFound'));
 
@@ -56,6 +60,11 @@ const routes: RouteObject[] = [
   { path: '/care-farming', element: <CareFarming /> },
   { path: '/care-farming/:programId', element: <CareProgramDetail /> },
   { path: '/visit',        element: <Visit /> },
+
+  /* 오픈 멤버 사전예약 — 채널 링크: /reserve?ch=<채널 id> */
+  { path: '/reserve',         element: <Reserve /> },
+  { path: '/reserve/success', element: <ReserveSuccess /> },
+  { path: '/reserve/fail',    element: <ReserveFail /> },
 
   /* 스마트팜 · 작물 데이터 */
   { path: '/crop-recognition',     element: <CropRecognition /> },
@@ -90,6 +99,7 @@ const routes: RouteObject[] = [
   { path: '/admin/products',  element: <AdminProducts /> },
   { path: '/admin/content',   element: <AdminContent /> },
   { path: '/admin/business',  element: <AdminBusiness /> },
+  { path: '/admin/reservations', element: <AdminReservations /> },
 
   /* 구 공간대여 경로 — 방문 안내로 영구 이동 (북마크·외부 링크 호환) */
   { path: '/booking',         element: <Navigate to="/visit" replace /> },

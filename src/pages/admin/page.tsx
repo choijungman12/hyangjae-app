@@ -68,6 +68,7 @@ const STATUS_META = {
 };
 
 const QUICK_LINKS = [
+  { label: '사전예약·채널', icon: 'ri-calendar-check-line', to: '/admin/reservations', color: 'from-wasabi-500 to-emeraldgreen-700' },
   { label: '회원 관리', icon: 'ri-group-line', to: '/admin/members', color: 'from-blue-400 to-indigo-500' },
   { label: '문의·납품 관리', icon: 'ri-chat-check-line', to: '/admin/inquiries', color: 'from-wasabi-400 to-emeraldgreen-600' },
   { label: '출하 단가', icon: 'ri-price-tag-3-line', to: '/admin/products', color: 'from-purple-400 to-pink-500' },

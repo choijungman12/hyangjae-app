@@ -235,3 +235,20 @@ npm run build
 - [ ] 운영 배포 전 인증 게이트 복구 + 관리자 비밀번호 교체
 - [ ] 치유농업 프로그램 실사진 확보 (참여자 초상권 동의 필수) → `care-*` 슬롯 업로드
 - [ ] `memory/claude-context/*.md` 의 개편 이전 메모 정리
+
+---
+
+## 🧾 오픈 멤버 사전예약 (2026-12-20 추가)
+
+| 경로 | 용도 |
+|---|---|
+| `/reserve?ch=<채널>` | 고객 예약 · 결제 · 조회/취소 |
+| `/reserve/success` · `/reserve/fail` | 토스페이먼츠 결제창 복귀 |
+| `/admin/reservations` | 예약 현황(15초 갱신) · 채널별 성과 · 채널 링크/QR · 문자 발송 · 취소/환불 |
+| `api/reservations.ts` · `api/payments-confirm.ts` | Vercel Edge 함수 (Supabase · 토스 · 솔라피) |
+
+- 상품·가격·정원·채널·문자 문구: **`src/data/reservationOffer.ts`** 한 곳에서 고칩니다. 서버도 이 파일로 금액을 다시 계산합니다.
+- DB: `supabase/migrations/20261220_reservations.sql` (RLS on, 정책 없음 → 서버 service role 만 접근)
+- 환경변수: `.env.example` 하단 「오픈 멤버 사전예약」 — 비어 있으면 테스트 모드(브라우저 저장, 문자·결제 미발송)
+- 관리자 데이터 접근은 `ADMIN_API_TOKEN` 헤더로 서버가 검사합니다 (화면 비밀번호와 별개).
+- 로메인은 제휴 농가 물량이 섞이므로 `OFFER.produceNote` 고지를 지우지 마세요.

@@ -12,7 +12,7 @@
 export const OFFER = {
   id: 'open-member-1',
   title: '오픈 멤버 사전예약',
-  subtitle: '마루 꾸러미 · 선착순 10팀',
+  subtitle: '재배동 1동 단위 · 선착순 10팀',
   /** 모집 정원 (팀). 취소 건은 정원에서 빠집니다. */
   capacityTeams: 10,
   /** 방문 가능 시간대 */
@@ -24,37 +24,29 @@ export const OFFER = {
   produceNote: '로메인은 향재원 로메인과 제휴 농가 로메인을 함께 담습니다.',
 } as const;
 
-export type ProductId = 'maru' | 'family';
+/* ──────────────────────────────────────────────
+ * 요금 — 인원 기준 + 재배동 1동 최소 금액
+ *  1팀 = 재배동 1동. 인원별 금액을 더하고, 합계가 최소 금액보다 적으면
+ *  최소 금액을 받습니다. 같은 날 같은 시간에는 동 수만큼만 받습니다.
+ * ────────────────────────────────────────────── */
+/* 🟢 EDIT:PRICING */
+export const PRICING = {
+  /** 어른 1인 — 로메인 200g */
+  adult: 20000,
+  /** 아이 1인 — 마루 키트 1종 + 로메인 200g */
+  kid: 25000,
+  /** 재배동 1동 최소 금액 */
+  minPerUnit: 80000,
+  /** 1동 최대 인원 (어른 + 아이) */
+  maxPeoplePerUnit: 6,
+  /** 시간대마다 받을 수 있는 동 수 */
+  unitsPerSlot: 8,
+  unitName: '재배동 1동',
+  romaineGPerPerson: 200,
+} as const;
 
-export interface ReservationProduct {
-  id: ProductId;
-  name: string;
-  price: number;
-  kits: number;
-  /** 로메인 중량 (g) */
-  romaineG: number;
-  desc: string;
-}
-
-/* 🟢 EDIT:PRODUCTS ─ 가격 · 구성 */
-export const RESERVATION_PRODUCTS: ReservationProduct[] = [
-  {
-    id: 'maru',
-    name: '마루 꾸러미',
-    price: 25000,
-    kits: 1,
-    romaineG: 200,
-    desc: '로메인 200g + 마루 키트 1종 + 농장 자유 이용',
-  },
-  {
-    id: 'family',
-    name: '패밀리 꾸러미',
-    price: 35000,
-    kits: 2,
-    romaineG: 400,
-    desc: '로메인 400g + 마루 키트 2종 + 농장 자유 이용',
-  },
-];
+/** 예전 꾸러미 상품 id — 저장 형식 호환용. 새 예약은 모두 'unit' */
+export type ProductId = 'unit';
 
 export type KitId = 'ecobag' | 'plaster' | 'plant';
 
@@ -64,15 +56,36 @@ export const KIT_OPTIONS: { id: KitId; name: string }[] = [
   { id: 'plant', name: '미니 식물 키트' },
 ];
 
-/** 키트 1개를 티셔츠 열전사 키트로 바꿀 때 추가 금액 */
+/** 아이 키트 1개를 티셔츠 열전사 키트로 바꿀 때 추가 금액 */
 export const TSHIRT_UPGRADE_PRICE = 10000;
 
+export interface PriceBreakdown {
+  adults: number;
+  kids: number;
+  peopleSum: number;
+  /** 최소 금액을 채우려고 더한 금액 (0 이면 없음) */
+  minTopUp: number;
+  tshirt: number;
+  total: number;
+}
+
 /** 서버·클라이언트 공통 금액 계산 */
-export function calcAmount(productId: ProductId, tshirtUpgrades: number): number {
-  const p = RESERVATION_PRODUCTS.find(x => x.id === productId);
-  if (!p) return 0;
-  const up = Math.max(0, Math.min(p.kits, Math.floor(tshirtUpgrades || 0)));
-  return p.price + up * TSHIRT_UPGRADE_PRICE;
+export function priceBreakdown(adults: number, kids: number, tshirtUpgrades: number): PriceBreakdown {
+  const a = Math.max(0, Math.floor(adults || 0));
+  const k = Math.max(0, Math.floor(kids || 0));
+  const peopleSum = a * PRICING.adult + k * PRICING.kid;
+  const minTopUp = Math.max(0, PRICING.minPerUnit - peopleSum);
+  const tshirt = Math.max(0, Math.min(k, Math.floor(tshirtUpgrades || 0))) * TSHIRT_UPGRADE_PRICE;
+  return { adults: a, kids: k, peopleSum, minTopUp, tshirt, total: peopleSum + minTopUp + tshirt };
+}
+
+export function calcAmount(adults: number, kids: number, tshirtUpgrades: number): number {
+  return priceBreakdown(adults, kids, tshirtUpgrades).total;
+}
+
+/** 화면·문자에 쓰는 예약 요약: "재배동 1동 · 어른 2 · 아이 2" */
+export function unitSummary(adults: number | undefined, kids: number | undefined): string {
+  return `${PRICING.unitName} · 어른 ${adults ?? 0} · 아이 ${kids ?? 0}`;
 }
 
 /* ──────────────────────────────────────────────
@@ -160,7 +173,7 @@ export const MESSAGE_TEMPLATES: Record<MessageKind, string> = {
     '예약번호 {code} · 문의 {phone}',
   reminder:
     '[향재원] {name}님, 방문일이 다가왔어요.\n' +
-    '{date} {time} · {product}를 준비해 둘게요.\n' +
+    '{date} {time} · 마루 키트와 로메인을 준비해 둘게요.\n' +
     '문의 {phone}',
 };
 

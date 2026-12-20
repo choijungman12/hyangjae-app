@@ -4,7 +4,7 @@ import QRCode from 'qrcode';
 import { useAdminAuth } from './page';
 import {
   OFFER,
-  RESERVATION_PRODUCTS,
+  unitSummary,
   RESERVATION_CHANNELS,
   KIT_OPTIONS,
   STATUS_LABEL,
@@ -245,7 +245,6 @@ function ReservationItem({ r, open, onToggle, onChange }: {
   const [kind, setKind] = useState<MessageKind>('reminder');
   const [reason, setReason] = useState('');
   const [refund, setRefund] = useState<'policy' | 'full' | 'none'>('policy');
-  const product = RESERVATION_PRODUCTS.find(p => p.id === r.product_id);
   const kits = (r.kits ?? []).map(k => KIT_OPTIONS.find(o => o.id === k)?.name ?? k).join(', ');
 
   const run = async (fn: () => Promise<Reservation>, ok: string) => {
@@ -256,7 +255,7 @@ function ReservationItem({ r, open, onToggle, onChange }: {
   };
 
   const preview = fillTemplate(MESSAGE_TEMPLATES[kind], {
-    name: r.name, product: product?.name ?? '', date: r.visit_date, time: r.visit_time,
+    name: r.name, product: unitSummary(r.adults, r.kids), date: r.visit_date, time: r.visit_time,
     amount: r.amount.toLocaleString('ko-KR'), code: r.code, account: '', phone: '010-4929-0070',
   }).replace(/\n{2,}/g, '\n');
 
@@ -273,7 +272,7 @@ function ReservationItem({ r, open, onToggle, onChange }: {
         className="w-full text-left p-3 flex items-center gap-3 min-h-[44px]">
         <span className={`flex-none text-[11px] font-bold px-2 py-1 rounded-full ${STATUS_STYLE[r.status]}`}>{STATUS_LABEL[r.status]}</span>
         <span className="flex-1 min-w-0">
-          <span className="block text-sm font-bold text-gray-900 truncate">{r.name} · {product?.name}</span>
+          <span className="block text-sm font-bold text-gray-900 truncate">{r.name} · 어른 {r.adults ?? 0} · 아이 {r.kids ?? 0}</span>
           <span className="block text-xs text-gray-500">{r.visit_date} {r.visit_time} · {channelLabel(r.channel)} · {r.code}</span>
         </span>
         <span className="text-sm font-black text-gray-900">{won(r.amount)}</span>

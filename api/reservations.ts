@@ -17,13 +17,12 @@
 
 import {
   OFFER,
-  RESERVATION_PRODUCTS,
   KIT_OPTIONS,
+  PRICING,
   calcAmount,
   normalizeChannel,
   daysUntil,
   refundRateFor,
-  type ProductId,
   type ReservationStatus,
   type MessageKind,
 } from '../src/data/reservationOffer';
@@ -38,6 +37,7 @@ import {
   getReservation,
   findByCode,
   countActiveTeams,
+  countSlotUnits,
   insertReservation,
   patchReservation,
   notifyAndLog,
@@ -73,8 +73,6 @@ async function handleCreate(body: Record<string, unknown>): Promise<Response> {
 
   const name = str(body.name, 20);
   const phone = str(body.phone, 20).replace(/\D/g, '');
-  const productId = str(body.productId, 20) as ProductId;
-  const product = RESERVATION_PRODUCTS.find(p => p.id === productId);
   const kits = Array.isArray(body.kits) ? body.kits.map(k => str(k, 20)) : [];
   const tshirt = int(body.tshirtUpgrades);
   const adults = int(body.adults);
@@ -86,11 +84,11 @@ async function handleCreate(body: Record<string, unknown>): Promise<Response> {
   const errors: string[] = [];
   if (!name) errors.push('name');
   if (!/^01\d{8,9}$/.test(phone)) errors.push('phone');
-  if (!product) errors.push('product');
-  if (product && (kits.length !== product.kits || kits.some(k => !KIT_OPTIONS.some(o => o.id === k)))) errors.push('kits');
-  if (!(tshirt >= 0 && product && tshirt <= product.kits)) errors.push('tshirt');
-  if (!(adults >= 1 && adults <= 6)) errors.push('adults');
-  if (!(kids >= 0 && kids <= 6)) errors.push('kids');
+  if (!(adults >= 1 && adults <= PRICING.maxPeoplePerUnit)) errors.push('adults');
+  if (!(kids >= 0 && kids <= PRICING.maxPeoplePerUnit)) errors.push('kids');
+  if (adults + kids > PRICING.maxPeoplePerUnit) errors.push('people');
+  if (kits.length !== Math.max(0, kids) || kits.some(k => !KIT_OPTIONS.some(o => o.id === k))) errors.push('kits');
+  if (!(tshirt >= 0 && tshirt <= Math.max(0, kids))) errors.push('tshirt');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(visitDate)) errors.push('visitDate');
   else {
     const d = daysUntil(visitDate);
@@ -103,6 +101,7 @@ async function handleCreate(body: Record<string, unknown>): Promise<Response> {
 
   const taken = await countActiveTeams();
   if (taken >= OFFER.capacityTeams) return json({ error: 'sold_out', ...slotsInfo(taken) }, 409);
+  if ((await countSlotUnits(visitDate, visitTime)) >= PRICING.unitsPerSlot) return json({ error: 'slot_full' }, 409);
 
   let row: ReservationRow | null = null;
   for (let i = 0; i < 3 && !row; i++) {
@@ -113,14 +112,14 @@ async function handleCreate(body: Record<string, unknown>): Promise<Response> {
         name,
         phone,
         channel: normalizeChannel(str(body.channel, 40)),
-        product_id: productId,
+        product_id: 'unit',
         kits,
         tshirt_upgrades: tshirt,
         adults,
         kids,
         visit_date: visitDate,
         visit_time: visitTime,
-        amount: calcAmount(productId, tshirt),
+        amount: calcAmount(adults, kids, tshirt),
         pay_method: payMethod,
         status: 'pending',
         payment_key: null,

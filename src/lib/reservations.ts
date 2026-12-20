@@ -9,8 +9,9 @@
 
 import {
   OFFER,
-  RESERVATION_PRODUCTS,
   calcAmount,
+  unitSummary,
+  PRICING,
   normalizeChannel,
   refundRateFor,
   type ProductId,
@@ -58,7 +59,6 @@ export interface SlotsInfo {
 export interface CreateInput {
   name: string;
   phone: string;
-  productId: ProductId;
   kits: KitId[];
   tshirtUpgrades: number;
   adults: number;
@@ -157,6 +157,8 @@ export async function createReservation(input: CreateInput): Promise<{ reservati
 
   const slots = mockSlots();
   if (slots.remaining <= 0) throw new ApiError('sold_out');
+  const sameSlot = mockLoad().filter(r => r.status !== 'cancelled' && r.visit_date === input.visitDate && r.visit_time === input.visitTime).length;
+  if (sameSlot >= PRICING.unitsPerSlot) throw new ApiError('slot_full');
   let row: Reservation = {
     id: crypto.randomUUID(),
     code: mockCode(),
@@ -164,14 +166,14 @@ export async function createReservation(input: CreateInput): Promise<{ reservati
     name: input.name,
     phone: input.phone.replace(/\D/g, ''),
     channel: normalizeChannel(input.channel),
-    product_id: input.productId,
+    product_id: 'unit',
     kits: input.kits,
     tshirt_upgrades: input.tshirtUpgrades,
     adults: input.adults,
     kids: input.kids,
     visit_date: input.visitDate,
     visit_time: input.visitTime,
-    amount: calcAmount(input.productId, input.tshirtUpgrades),
+    amount: calcAmount(input.adults, input.kids, input.tshirtUpgrades),
     pay_method: 'transfer',
     status: 'pending',
     consent_marketing: input.consentMarketing,
@@ -293,14 +295,13 @@ export const tossClientKey = (): string => (import.meta.env.VITE_TOSS_CLIENT_KEY
 
 export async function startCardPayment(row: Reservation, orderId: string, phone: string) {
   const Toss = await loadToss();
-  const product = RESERVATION_PRODUCTS.find(p => p.id === row.product_id);
   const payment = Toss(tossClientKey()).payment({ customerKey: 'ANONYMOUS' });
   const origin = window.location.origin;
   await payment.requestPayment({
     method: 'CARD',
     amount: { currency: 'KRW', value: row.amount },
     orderId,
-    orderName: `향재원 ${product?.name ?? '꾸러미'} 사전예약`,
+    orderName: `향재원 사전예약 (${unitSummary(row.adults, row.kids)})`,
     customerName: row.name,
     customerMobilePhone: phone.replace(/\D/g, ''),
     successUrl: `${origin}/reserve/success`,

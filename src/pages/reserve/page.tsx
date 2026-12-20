@@ -5,15 +5,15 @@ import NoFoodNotice from '@/components/NoFoodNotice';
 import { useCustomImage } from '@/hooks/useCustomImage';
 import {
   OFFER,
-  RESERVATION_PRODUCTS,
+  PRICING,
   KIT_OPTIONS,
   TSHIRT_UPGRADE_PRICE,
   CANCEL_POLICY,
   STATUS_LABEL,
-  calcAmount,
+  priceBreakdown,
+  unitSummary,
   normalizeChannel,
   todayKST,
-  type ProductId,
   type KitId,
 } from '@/data/reservationOffer';
 import {
@@ -43,7 +43,8 @@ const FIELD_MSG: Record<string, string> = {
   product: '꾸러미를 골라 주세요.',
   kits: '키트를 모두 골라 주세요.',
   tshirt: '티셔츠 키트 수를 확인해 주세요.',
-  adults: '보호자 수를 확인해 주세요.',
+  adults: '어른 수를 확인해 주세요.',
+  people: `한 동에는 최대 ${PRICING.maxPeoplePerUnit}명까지 들어갈 수 있어요.`,
   kids: '아이 수를 확인해 주세요.',
   visitDate: '방문 희망일을 확인해 주세요.',
   visitTime: '방문 시간을 골라 주세요.',
@@ -73,12 +74,11 @@ export default function ReservePage() {
   }, [params]);
 
   const [slots, setSlots] = useState<SlotsInfo | null>(null);
-  const [productId, setProductId] = useState<ProductId>('maru');
-  const product = RESERVATION_PRODUCTS.find(p => p.id === productId)!;
-  const [kits, setKits] = useState<KitId[]>(['ecobag', 'plaster']);
+  const [kits, setKits] = useState<KitId[]>(['ecobag', 'ecobag', 'ecobag', 'ecobag', 'ecobag']);
   const [tshirt, setTshirt] = useState(0);
-  const [adults, setAdults] = useState(1);
-  const [kids, setKids] = useState(1);
+  const [adults, setAdults] = useState(2);
+  const [kids, setKids] = useState(2);
+  const maxPeople = PRICING.maxPeoplePerUnit;
   const today = todayKST();
   const minDate = addDays(today, OFFER.minDaysAhead);
   const maxDate = addDays(today, OFFER.maxDaysAhead);
@@ -104,10 +104,11 @@ export default function ReservePage() {
   }, []);
 
   useEffect(() => {
-    setTshirt(t => Math.min(t, product.kits));
-  }, [product.kits]);
+    setTshirt(t => Math.min(t, kids));
+  }, [kids]);
 
-  const amount = calcAmount(productId, tshirt);
+  const price = priceBreakdown(adults, kids, tshirt);
+  const amount = price.total;
   const soldOut = !!slots && slots.remaining <= 0;
 
   const submit = async (e: React.FormEvent) => {
@@ -124,8 +125,7 @@ export default function ReservePage() {
       const { reservation, orderId, mock } = await createReservation({
         name: name.trim(),
         phone,
-        productId,
-        kits: kits.slice(0, product.kits),
+        kits: kits.slice(0, kids),
         tshirtUpgrades: tshirt,
         adults,
         kids,
@@ -170,7 +170,7 @@ export default function ReservePage() {
               고추냉이가 자라는<br />서울 도심 농장에서 쉬어 가세요
             </p>
             <p className="mt-1.5 text-[13px] text-gray-600 dark:text-gray-300">
-              꾸러미를 받으신 날은 농장을 자유롭게 둘러볼 수 있어요.
+              한 팀이 재배동 1동을 쓰고, 아이마다 마루 키트를 드려요.
             </p>
           </div>
         </div>
@@ -200,48 +200,68 @@ export default function ReservePage() {
       </section>
 
       <form onSubmit={submit} className="px-4 pt-5 pb-10 space-y-5" noValidate>
-        {/* 꾸러미 */}
+        {/* 인원 · 요금 */}
         <fieldset className="glass-card p-4">
-          <legend className="px-1 text-sm font-black text-gray-900 dark:text-gray-50">꾸러미 고르기</legend>
-          <div className="mt-2 grid gap-2">
-            {RESERVATION_PRODUCTS.map(p => (
-              <label key={p.id}
-                className={`flex items-center gap-3 rounded-xl border-2 p-3 cursor-pointer min-h-[44px] ${productId === p.id ? 'border-wasabi-500 bg-wasabi-50 dark:bg-wasabi-900/30' : 'border-gray-200 dark:border-gray-700'}`}>
-                <input type="radio" name="product" value={p.id} checked={productId === p.id}
-                  onChange={() => setProductId(p.id)} className="accent-wasabi-600 w-5 h-5" />
-                <span className="flex-1 min-w-0">
-                  <span className="block text-[15px] font-bold text-gray-900 dark:text-gray-50">{p.name}</span>
-                  <span className="block text-xs text-gray-600 dark:text-gray-300">{p.desc}</span>
-                </span>
-                <span className="text-[15px] font-black text-wasabi-700 dark:text-wasabi-300">{won(p.price)}</span>
-              </label>
-            ))}
+          <legend className="px-1 text-sm font-black text-gray-900 dark:text-gray-50">인원</legend>
+          <div className="mt-2 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm text-gray-700 dark:text-gray-200">
+                <b>어른</b> <span className="text-gray-500">1인 {won(PRICING.adult)} · 로메인 {PRICING.romaineGPerPerson}g</span>
+              </span>
+              <Stepper id="adults" value={adults} min={1} max={maxPeople - kids} onChange={setAdults} label="어른 수" />
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm text-gray-700 dark:text-gray-200">
+                <b>아이</b> <span className="text-gray-500">1인 {won(PRICING.kid)} · 마루 키트 + 로메인</span>
+              </span>
+              <Stepper id="kids" value={kids} min={0} max={maxPeople - adults} onChange={setKids} label="아이 수" />
+            </div>
+          </div>
+          <p className="mt-3 text-[12px] text-gray-500 dark:text-gray-400">
+            한 팀이 {PRICING.unitName}을 씁니다. 최대 {maxPeople}명, 1동 최소 {won(PRICING.minPerUnit)}이에요.
+          </p>
+
+          <div className="mt-3 rounded-xl bg-white/70 dark:bg-gray-800/70 p-3 text-[13px] space-y-1">
+            <div className="flex justify-between"><span>어른 {adults}명 + 아이 {kids}명</span><span>{won(price.peopleSum)}</span></div>
+            {price.minTopUp > 0 && (
+              <div className="flex justify-between text-amber-700 dark:text-amber-300">
+                <span>1동 최소 금액 채움</span><span>+{won(price.minTopUp)}</span>
+              </div>
+            )}
+            {price.tshirt > 0 && (
+              <div className="flex justify-between"><span>티셔츠 키트 변경</span><span>+{won(price.tshirt)}</span></div>
+            )}
+            <div className="flex justify-between border-t border-gray-200 dark:border-gray-700 pt-1 font-black text-gray-900 dark:text-gray-50">
+              <span>합계</span><span>{won(amount)}</span>
+            </div>
           </div>
           <p className="mt-2 text-[11.5px] text-gray-500 dark:text-gray-400">{OFFER.produceNote}</p>
         </fieldset>
 
         {/* 키트 */}
-        <fieldset className="glass-card p-4">
-          <legend className="px-1 text-sm font-black text-gray-900 dark:text-gray-50">마루 키트</legend>
-          <div className="mt-2 grid gap-2">
-            {Array.from({ length: product.kits }).map((_, i) => (
-              <label key={i} className="flex items-center gap-3">
-                <span className="w-14 text-xs font-bold text-gray-600 dark:text-gray-300">키트 {i + 1}</span>
-                <select id={`kit-${i}`} value={kits[i] ?? 'ecobag'}
-                  onChange={e => setKits(k => { const n = [...k]; n[i] = e.target.value as KitId; return n; })}
-                  className="flex-1 min-h-[44px] rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 text-base">
-                  {KIT_OPTIONS.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
-                </select>
-              </label>
-            ))}
-          </div>
-          <div className="mt-3 flex items-center justify-between gap-3">
-            <p className="text-xs text-gray-600 dark:text-gray-300">
-              티셔츠 열전사 키트로 바꾸기 <span className="text-gray-400">(1개당 +{won(TSHIRT_UPGRADE_PRICE)})</span>
-            </p>
-            <Stepper id="tshirt" value={tshirt} min={0} max={product.kits} onChange={setTshirt} label="티셔츠 키트 수" />
-          </div>
-        </fieldset>
+        {kids > 0 && (
+          <fieldset className="glass-card p-4">
+            <legend className="px-1 text-sm font-black text-gray-900 dark:text-gray-50">아이 마루 키트</legend>
+            <div className="mt-2 grid gap-2">
+              {Array.from({ length: kids }).map((_, i) => (
+                <label key={i} className="flex items-center gap-3">
+                  <span className="w-14 text-xs font-bold text-gray-600 dark:text-gray-300">아이 {i + 1}</span>
+                  <select id={`kit-${i}`} value={kits[i] ?? 'ecobag'}
+                    onChange={e => setKits(k => { const n = [...k]; n[i] = e.target.value as KitId; return n; })}
+                    className="flex-1 min-h-[44px] rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 text-base">
+                    {KIT_OPTIONS.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+                  </select>
+                </label>
+              ))}
+            </div>
+            <div className="mt-3 flex items-center justify-between gap-3">
+              <p className="text-xs text-gray-600 dark:text-gray-300">
+                티셔츠 열전사 키트로 바꾸기 <span className="text-gray-400">(1개당 +{won(TSHIRT_UPGRADE_PRICE)})</span>
+              </p>
+              <Stepper id="tshirt" value={tshirt} min={0} max={kids} onChange={setTshirt} label="티셔츠 키트 수" />
+            </div>
+          </fieldset>
+        )}
 
         {/* 방문 */}
         <fieldset className="glass-card p-4">
@@ -259,16 +279,6 @@ export default function ReservePage() {
                 {t}
               </button>
             ))}
-          </div>
-          <div className="mt-4 grid grid-cols-2 gap-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-gray-600 dark:text-gray-300">보호자</span>
-              <Stepper id="adults" value={adults} min={1} max={6} onChange={setAdults} label="보호자 수" />
-            </div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-gray-600 dark:text-gray-300">아이</span>
-              <Stepper id="kids" value={kids} min={0} max={6} onChange={setKids} label="아이 수" />
-            </div>
           </div>
         </fieldset>
 
@@ -335,6 +345,7 @@ export default function ReservePage() {
             {errors.map(e => (
               <p key={e}>
                 {e === 'sold_out' ? '아쉽지만 정원이 모두 찼어요.'
+                  : e === 'slot_full' ? '그 시간은 재배동이 모두 찼어요. 다른 시간을 골라 주세요.'
                   : e === 'network' ? '연결이 불안정해요. 잠시 뒤 다시 눌러 주세요.'
                   : FIELD_MSG[e] ?? '예약을 받지 못했어요. 다시 시도해 주세요.'}
               </p>
@@ -372,7 +383,6 @@ function Stepper({ id, value, min, max, onChange, label }: {
 export function DoneView({ reservation, bankAccount, mock, maru }: {
   reservation: Reservation; bankAccount: string | null; mock: boolean; maru: string;
 }) {
-  const product = RESERVATION_PRODUCTS.find(p => p.id === reservation.product_id);
   const paid = reservation.status !== 'pending';
   return (
     <div className="min-h-screen mesh-bg pb-safe overflow-x-hidden">
@@ -387,7 +397,7 @@ export function DoneView({ reservation, bankAccount, mock, maru }: {
           <dl className="mt-5 text-left text-sm divide-y divide-gray-200 dark:divide-gray-700">
             {[
               ['예약번호', reservation.code],
-              ['꾸러미', product?.name ?? ''],
+              ['예약', unitSummary(reservation.adults, reservation.kids)],
               ['방문', `${reservation.visit_date} ${reservation.visit_time}`],
               ['금액', won(reservation.amount)],
               ['상태', STATUS_LABEL[reservation.status]],
@@ -470,7 +480,7 @@ function LookupSection() {
         {r && (
           <div className="mt-3 rounded-xl bg-white/70 dark:bg-gray-800/70 p-3 text-sm">
             <p className="font-bold text-gray-900 dark:text-gray-50">
-              {RESERVATION_PRODUCTS.find(p => p.id === r.product_id)?.name} · {r.visit_date} {r.visit_time}
+              {unitSummary(r.adults, r.kids)} · {r.visit_date} {r.visit_time}
             </p>
             <p className="text-gray-600 dark:text-gray-300">{won(r.amount)} · {STATUS_LABEL[r.status]}</p>
             {canCancel && (

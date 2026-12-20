@@ -19,7 +19,7 @@ import {
   OFFER,
   MESSAGE_TEMPLATES,
   fillTemplate,
-  RESERVATION_PRODUCTS,
+  unitSummary,
   type MessageKind,
 } from '../../src/data/reservationOffer';
 
@@ -141,6 +141,21 @@ export async function countActiveTeams(): Promise<number> {
   return ((await r.json()) as unknown[]).length;
 }
 
+/** 같은 날·같은 시간에 잡힌 동 수 (취소·결제 포기 제외) */
+export async function countSlotUnits(visitDate: string, visitTime: string): Promise<number> {
+  const cutoff = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+  const abandoned = `or=(pay_method.eq.transfer,status.neq.pending,created_at.gt.${encodeURIComponent(cutoff)})`;
+  const r = await rest(
+    `reservations?visit_date=eq.${encodeURIComponent(visitDate)}&visit_time=eq.${encodeURIComponent(visitTime)}` +
+      `&status=neq.cancelled&${abandoned}&select=id`,
+    { headers: { Prefer: 'count=exact' } },
+  );
+  if (!r.ok) throw new Error(`db_count_${r.status}`);
+  const total = Number((r.headers.get('content-range') ?? '').split('/')[1]);
+  if (Number.isFinite(total)) return total;
+  return ((await r.json()) as unknown[]).length;
+}
+
 export async function insertReservation(row: Omit<ReservationRow, 'id' | 'created_at'>): Promise<ReservationRow> {
   const r = await rest('reservations', { method: 'POST', body: JSON.stringify(row) });
   if (!r.ok) throw new Error(`db_insert_${r.status}`);
@@ -176,7 +191,7 @@ async function solapiAuthHeader(): Promise<string> {
 }
 
 export function messageVars(row: ReservationRow): Record<string, string> {
-  const product = RESERVATION_PRODUCTS.find(p => p.id === row.product_id)?.name ?? row.product_id;
+  const product = unitSummary(row.adults, row.kids);
   const account = row.pay_method === 'transfer' && env('RESERVATION_BANK_ACCOUNT')
     ? `입금 계좌: ${env('RESERVATION_BANK_ACCOUNT')}`
     : '';
@@ -288,6 +303,8 @@ export function publicView(row: ReservationRow) {
     code: row.code,
     name: row.name.slice(0, 1) + '*'.repeat(Math.max(1, row.name.length - 1)),
     product_id: row.product_id,
+    adults: row.adults,
+    kids: row.kids,
     kits: row.kits,
     tshirt_upgrades: row.tshirt_upgrades,
     visit_date: row.visit_date,
